@@ -45,13 +45,14 @@ Two disjoint windows, as in the register map:
 
 | Window | Range | Contents | Socket |
 |---|---|---|---|
-| `sep_efuse` | `0x10930000 – 0x1093056F` | shadow map, `EFUSE_INTERFACE_CTRL`, `EFUSE_MMR` | `target_socket` |
+| `sep_efuse` | `0x10930000 – 0x10930BFF` | `EFUSE_INTERFACE_CTRL` at `0x000`, `EFUSE_MMR` at `0x400`, shadow map at `0x800` | `target_socket` |
 | `SEP_EXTERNAL` | `0x20000000 – 0x20000003` | `EFUSE_SHIM_CTRL` (one register) | `shim_target_socket` |
 
-The split follows the hardware: `efuse_interface_controller.sv` decodes
-`[EFUSE_MAP_REG_MAP_BASE_ADDR : EFUSE_MMR_REG_MAP_END_ADDR]` onto its internal APB
-path and routes everything else on its slave to the shim's own AXI-Lite port, which
-`sep.sv` feeds by demuxing `0x20000000` out of `SEP_EXTERNAL`.
+The split follows the hardware: `efuse_interface_controller.sv` decodes its CTRL,
+MMR and map windows onto its internal APB path, and `sep_efuse_wrapper.sv` reaches
+the shim over its own AXI-Lite port, which `sep.sv` feeds by demuxing `0x20000000`
+out of `SEP_EXTERNAL`. The hardware answers a bus error for the gaps between the
+three blocks of `sep_efuse`; the model reads them as zero.
 
 ## Behaviour
 

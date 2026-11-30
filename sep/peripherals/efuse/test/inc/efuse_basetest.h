@@ -25,9 +25,9 @@ public:
     // -------------------------------------------------------------------------
     // Register offsets — byte addresses within the model's TLM windows
     // sep_efuse window (initiator_socket):
-    //   Shadow registers:      0x000–0x3FC
-    //   EFUSE_INTERFACE_CTRL:  0x400–0x418
-    //   EFUSE_MMR:             0x500–0x56C
+    //   EFUSE_INTERFACE_CTRL:  0x000–0x018
+    //   EFUSE_MMR:             0x400–0x46C
+    //   Shadow registers:      0x800–0xBFC
     // EFUSE_SHIM_CTRL window (shim_initiator_socket): 0x000–0x043.  Its offsets
     // restart at zero, so the SHIM_* names below repeat values used above.
     // -------------------------------------------------------------------------

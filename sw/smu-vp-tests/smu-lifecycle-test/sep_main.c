@@ -12,7 +12,7 @@
 
 extern int printf(const char *format, ...);
 
-#define SEP_EFUSE_LC_STATE  0x1093000Cu
+#define SEP_EFUSE_LC_STATE  0x1093080Cu
 #define SMC_LC_STATE        0x4000290Cu /* SMC-local 0xC000_290C */
 #define LC_TEST_DEV         0xF0u
 #define LC_PROD             0xE1u

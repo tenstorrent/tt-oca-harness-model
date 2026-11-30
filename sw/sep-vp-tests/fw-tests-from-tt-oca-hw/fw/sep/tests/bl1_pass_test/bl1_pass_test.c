@@ -103,7 +103,7 @@ static void bl1_puthex32(uint32_t val)
 // error is an imprecise NMI with mcause 0xF0000001 and the load address latched
 // in mdseac; the core drops the load data.
 // ---------------------------------------------------------------------------
-#define EFUSE_LOCKS_ADDR 0x10930000u
+#define EFUSE_LOCKS_ADDR 0x10930800u
 
 // Read-lock bit positions in the LOCKS register (same as ROM's fuse_lock.h):
 //   CLASS_KEY_READ_LOCK                 = bit 15
@@ -112,11 +112,12 @@ static void bl1_puthex32(uint32_t val)
 #define FUSE_SECRET_READ_LOCK_MASK 0x0000A800u
 
 // First word of each locked field in the eFuse shadow map (sep_efuse_map.rdl:
-// RMA_SIP_TOKEN_DIGEST @0x28, RMA_CHIPLET_TOKEN_DIGEST @0x48, CLASS_KEY @0x68;
-// the harness copy of this test uses SEP_TOP_SEP_EFUSE_MAP_*_BASE_ADDR).
-#define CLASS_KEY_ADDR            0x10930068u
-#define RMA_SIP_TOKEN_ADDR        0x10930028u
-#define RMA_CHIPLET_TOKEN_ADDR    0x10930048u
+// RMA_SIP_TOKEN_DIGEST @0x28, RMA_CHIPLET_TOKEN_DIGEST @0x48, CLASS_KEY @0x68 within
+// the map at 0x10930800; the harness copy of this test uses
+// SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_*_BASE_ADDR).
+#define CLASS_KEY_ADDR            0x10930868u
+#define RMA_SIP_TOKEN_ADDR        0x10930828u
+#define RMA_CHIPLET_TOKEN_ADDR    0x10930848u
 
 #define NMI_VEC_ADDR              0x10A30180u
 #define NMI_VEC_LOCK_ADDR         0x10A30188u

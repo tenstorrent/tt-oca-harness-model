@@ -416,7 +416,7 @@ void testbench::test_secure_tm_mode()
 
     // A read of a word the shadow path just returned non-zero for: the OTP interface
     // returns nothing regardless.
-    const uint32_t uid_bit = (sep_efuse::CHIPLET_UID_OFFSET / 4) * 32;
+    const uint32_t uid_bit = sep_efuse::fuse_word(sep_efuse::CHIPLET_UID_OFFSET) * 32;
     m_test->register_write_32(sep_efuse::EFUSE_READ_CTRL_OFFSET,
                               (1u << 28) | (1u << 16) | uid_bit);
     wait(1, SC_NS);

@@ -66,18 +66,17 @@ class BasicOptions : public Args {
         // behind the KM CPU's private crossbar, so 0x10921000 is unmapped.
         addr_t keymgr_mb_start_addr    = 0x10920000;
         addr_t keymgr_mb_end_addr      = 0x1092001B;  // KM_MAILBOX_SEP size 0x1C
-        // sep_efuse window: shadow map + EFUSE_INTERFACE_CTRL + EFUSE_MMR. Ends at
-        // 0x1093056F, the same boundary efuse_interface_controller.sv decodes onto its
-        // internal APB path ([EFUSE_MAP_REG_MAP_BASE_ADDR:EFUSE_MMR_REG_MAP_END_ADDR]);
-        // the shim CSRs are a separate window, below.
+        // sep_efuse window: EFUSE_INTERFACE_CTRL + EFUSE_MMR + shadow map, the
+        // sep_efuse_wrap addrmap (SEP_TOP_SEP_EFUSE_WRAP_SIZE 0xC00); the shim CSRs
+        // are a separate window, below.
         addr_t sep_efuse_start_addr    = 0x10930000;
-        addr_t sep_efuse_end_addr      = 0x1093056F;
+        addr_t sep_efuse_end_addr      = 0x10930BFF;
         addr_t lc_ctrl_start_addr      = 0x10918000;
         addr_t lc_ctrl_end_addr        = 0x10918017;  // SEP_LIFECYCLE_CTRL size 0x18
         addr_t entropy_src_start_addr  = 0x10916000;  // ENTROPY_SOURCE_BASE (sep_crypto_pkg.sv)
         addr_t entropy_src_end_addr    = 0x10916FFF;  // ENTROPY_SOURCE size 0x1000
-        addr_t edn_start_addr          = 0x10915800;  // DRBG_EDN_BASE (sep_crypto_pkg.sv)
-        addr_t edn_end_addr            = 0x10915847;  // EDN register space (0x48 bytes)
+        addr_t edn_start_addr          = 0x10914000;  // SEP_TOP_EDN_BASE_ADDR (sep_addr.h)
+        addr_t edn_end_addr            = 0x10914047;  // EDN register space (0x48 bytes)
         addr_t entropy_pool_start_addr = 0x10950000;
         addr_t entropy_pool_end_addr   = 0x1095FFFF;  // 64 KiB decoded aperture
 

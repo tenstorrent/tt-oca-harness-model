@@ -10,12 +10,11 @@
  * Two regmodel::Memory instances, each with its own target socket, because the block
  * occupies two disjoint windows in the register map rather than one contiguous
  * range.  `memory` holds the sep_efuse window:
- *   0x000–0x3FC  Shadow registers      (SEP_EFUSE_MAP)
- *   0x400–0x418  Interface control     (EFUSE_INTERFACE_CTRL)
- *   0x419–0x4FF  Gap — returns 0
- *   0x500–0x56C  Token MMR             (EFUSE_MMR)
- * for 0x570 bytes, matching the range efuse_interface_controller.sv decodes onto
- * its internal APB path.
+ *   0x000–0x018  Interface control     (EFUSE_INTERFACE_CTRL)
+ *   0x400–0x46C  Token MMR             (EFUSE_MMR)
+ *   0x800–0xBFC  Shadow registers      (SEP_EFUSE_MAP)
+ * for 0xC00 bytes, matching the windows efuse_interface_controller.sv decodes onto
+ * its internal APB path.  The space between the blocks reads as 0.
  *
  * `shim_memory` holds EFUSE_SHIM_CTRL (0x000–0x003, one register), which the
  * address map places at 0x20000000 inside SEP_EXTERNAL.  Silicon reaches it
@@ -83,22 +82,22 @@ public:
           REQUIRED_ALGS          (std::string(name) + ".REQUIRED_ALGS", memory, sep_efuse::REQUIRED_ALGS_OFFSET/4),
 
           // ── EFUSE_INTERFACE_CTRL ─────────────────────────────────────────
-          EFUSE_INTERFACE_CTRL_STATUS    (std::string(name) + ".EFUSE_INTERFACE_CTRL_STATUS",     memory, 0x400/4),
-          EFUSE_PROGRAM_CTRL             (std::string(name) + ".EFUSE_PROGRAM_CTRL",              memory, 0x404/4),
-          EFUSE_READ_CTRL                (std::string(name) + ".EFUSE_READ_CTRL",                 memory, 0x408/4),
-          EFUSE_PROGRAM_INTERFACE_RD_DATA(std::string(name) + ".EFUSE_PROGRAM_INTERFACE_RD_DATA", memory, 0x40C/4),
-          EFUSE_READ_INTERFACE_RD_DATA   (std::string(name) + ".EFUSE_READ_INTERFACE_RD_DATA",    memory, 0x410/4),
-          EFUSE_READ_REQ_TIMEOUT         (std::string(name) + ".EFUSE_READ_REQ_TIMEOUT",          memory, 0x414/4),
-          EFUSE_PROGRAM_REQ_TIMEOUT      (std::string(name) + ".EFUSE_PROGRAM_REQ_TIMEOUT",       memory, 0x418/4),
+          EFUSE_INTERFACE_CTRL_STATUS    (std::string(name) + ".EFUSE_INTERFACE_CTRL_STATUS",     memory, sep_efuse::EFUSE_INTERFACE_CTRL_STATUS_OFFSET/4),
+          EFUSE_PROGRAM_CTRL             (std::string(name) + ".EFUSE_PROGRAM_CTRL",              memory, sep_efuse::EFUSE_PROGRAM_CTRL_OFFSET/4),
+          EFUSE_READ_CTRL                (std::string(name) + ".EFUSE_READ_CTRL",                 memory, sep_efuse::EFUSE_READ_CTRL_OFFSET/4),
+          EFUSE_PROGRAM_INTERFACE_RD_DATA(std::string(name) + ".EFUSE_PROGRAM_INTERFACE_RD_DATA", memory, sep_efuse::EFUSE_PROGRAM_INTERFACE_RD_DATA_OFFSET/4),
+          EFUSE_READ_INTERFACE_RD_DATA   (std::string(name) + ".EFUSE_READ_INTERFACE_RD_DATA",    memory, sep_efuse::EFUSE_READ_INTERFACE_RD_DATA_OFFSET/4),
+          EFUSE_READ_REQ_TIMEOUT         (std::string(name) + ".EFUSE_READ_REQ_TIMEOUT",          memory, sep_efuse::EFUSE_READ_REQ_TIMEOUT_OFFSET/4),
+          EFUSE_PROGRAM_REQ_TIMEOUT      (std::string(name) + ".EFUSE_PROGRAM_REQ_TIMEOUT",       memory, sep_efuse::EFUSE_PROGRAM_REQ_TIMEOUT_OFFSET/4),
 
           // ── EFUSE_MMR ────────────────────────────────────────────────────
-          RMA_SIP_TOKEN_I    (std::string(name) + ".RMA_SIP_TOKEN_I",     memory, 0x500/4, 1),
-          RMA_CHIPLET_TOKEN_I(std::string(name) + ".RMA_CHIPLET_TOKEN_I", memory, 0x520/4, 1),
-          SEC_DISABLE_TOKEN_I(std::string(name) + ".SEC_DISABLE_TOKEN_I", memory, 0x540/4, 1),
-          TOKEN_EOP              (std::string(name) + ".TOKEN_EOP",               memory, 0x560/4),
-          RMA_SIP_TOKEN_MATCH    (std::string(name) + ".RMA_SIP_TOKEN_MATCH",     memory, 0x564/4),
-          RMA_CHIPLET_TOKEN_MATCH(std::string(name) + ".RMA_CHIPLET_TOKEN_MATCH", memory, 0x568/4),
-          SEC_DISABLE_TOKEN_MATCH(std::string(name) + ".SEC_DISABLE_TOKEN_MATCH", memory, 0x56C/4),
+          RMA_SIP_TOKEN_I    (std::string(name) + ".RMA_SIP_TOKEN_I",     memory, sep_efuse::RMA_SIP_TOKEN_I_OFFSET/4, 1),
+          RMA_CHIPLET_TOKEN_I(std::string(name) + ".RMA_CHIPLET_TOKEN_I", memory, sep_efuse::RMA_CHIPLET_TOKEN_I_OFFSET/4, 1),
+          SEC_DISABLE_TOKEN_I(std::string(name) + ".SEC_DISABLE_TOKEN_I", memory, sep_efuse::SEC_DISABLE_TOKEN_I_OFFSET/4, 1),
+          TOKEN_EOP              (std::string(name) + ".TOKEN_EOP",               memory, sep_efuse::TOKEN_EOP_OFFSET/4),
+          RMA_SIP_TOKEN_MATCH    (std::string(name) + ".RMA_SIP_TOKEN_MATCH",     memory, sep_efuse::RMA_SIP_TOKEN_MATCH_OFFSET/4),
+          RMA_CHIPLET_TOKEN_MATCH(std::string(name) + ".RMA_CHIPLET_TOKEN_MATCH", memory, sep_efuse::RMA_CHIPLET_TOKEN_MATCH_OFFSET/4),
+          SEC_DISABLE_TOKEN_MATCH(std::string(name) + ".SEC_DISABLE_TOKEN_MATCH", memory, sep_efuse::SEC_DISABLE_TOKEN_MATCH_OFFSET/4),
 
           // ── EFUSE_SHIM_CTRL (separate window; see class comment) ─────────
           EFUSE_BANK_INIT_TIME    (std::string(name) + ".EFUSE_BANK_INIT_TIME",     shim_memory, 0x000/4)
