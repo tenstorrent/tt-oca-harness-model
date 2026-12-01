@@ -9,6 +9,8 @@
 //     drops, then rejoins
 //   * round-robin deals one staged word per requesting endpoint
 //   * FIPS (tuser) is forwarded with the beat
+//   * a flushed endpoint keeps its last acknowledged word and FIPS bit on the bus
+//     until the next acknowledge or a reset
 
 #include <systemc>
 #include <cci_configuration>
@@ -422,16 +424,47 @@ struct tb : sc_core::sc_module {
         EXPECT_EQ(true, edn_fips[0].read());
         cancel[0].write(true);
         settle();
-        EXPECT_EQ(0u, edn_bus[0].read());           // forced low during cancel
-        EXPECT_EQ(false, edn_fips[0].read());
+        EXPECT_EQ(0x5A5A0001u, edn_bus[0].read());  // FIFO not yet cleared: bus still carries the word
+        EXPECT_EQ(true, edn_fips[0].read());
         EXPECT_EQ(false, edn_ack[0].read());
         tick();
         cancel[0].write(false);
         tick();
         tick();
-        EXPECT_EQ(0u, edn_bus[0].read());           // the held word is gone
+        // The FIFO is empty. The bus keeps the last acknowledged word and its FIPS bit
+        // instead of dropping to zero, because a client takes an acknowledged word
+        // through its synchronizer some cycles after the ack.
+        EXPECT_EQ(0x5A5A0001u, edn_bus[0].read());
+        EXPECT_EQ(true, edn_fips[0].read());
+        EXPECT_EQ(false, edn_ack[0].read());
+        // Nothing is re-delivered: the flushed word is not acknowledged again.
+        edn_req[0].write(true);
+        bool redelivered = false;
+        for (unsigned i = 0; i < 8; ++i) {
+            tick();
+            redelivered = redelivered || edn_ack[0].read();
+        }
+        edn_req[0].write(false);
+        EXPECT(!redelivered);
+        EXPECT_EQ(0x5A5A0001u, edn_bus[0].read());  // still the last acknowledged word
+        // The next acknowledged word replaces it.
+        EXPECT(offer(0x5A5A00FFu, false));
+        EXPECT(wait_ack(0, bus, fips));
+        EXPECT_EQ(0x5A5A00FFu, bus);
+        EXPECT_EQ(false, fips);
+        tick();
+        cancel[0].write(true);
+        tick();
+        tick();
+        cancel[0].write(false);
+        tick();
+        EXPECT_EQ(0x5A5A00FFu, edn_bus[0].read());
         EXPECT_EQ(false, edn_fips[0].read());
-        std::cout << "  [PASS] cancel flushes the endpoint's held word\n";
+        // Reset clears the held word.
+        reset();
+        EXPECT_EQ(0u, edn_bus[0].read());
+        EXPECT_EQ(false, edn_fips[0].read());
+        std::cout << "  [PASS] cancel flushes the held word; bus keeps the last acknowledged word\n";
 
         // Cancelling endpoint 0 does not disturb endpoint 1's in-flight word:
         // the word was granted to endpoint 1 before the cancel arrives.
@@ -446,7 +479,7 @@ struct tb : sc_core::sc_module {
         bool sib_ack = false;
         for (unsigned i = 0; i < 4 && !sib_ack; ++i) {
             tick();
-            EXPECT_EQ(0u, edn_bus[0].read());
+            EXPECT_EQ(0x5A5A0002u, edn_bus[0].read());  // last acknowledged word
             if (edn_ack[1].read()) {
                 sib_ack = true;
                 EXPECT_EQ(0x5A5A0003u, edn_bus[1].read());
@@ -468,13 +501,15 @@ struct tb : sc_core::sc_module {
         EXPECT_EQ(0x5A5A0004u, edn_bus[2].read());
         clear.write(true);
         settle();
-        EXPECT_EQ(0u, edn_bus[2].read());
+        EXPECT_EQ(0x5A5A0004u, edn_bus[2].read());  // no ack during clear; bus keeps the word
+        EXPECT_EQ(false, edn_ack[2].read());
         EXPECT_EQ(false, tready.read());
         tick();
         clear.write(false);
         tick();
         tick();
-        EXPECT_EQ(0u, edn_bus[2].read());
+        EXPECT_EQ(0x5A5A0004u, edn_bus[2].read());
+        EXPECT_EQ(0u, edn_bus[3].read());           // an endpoint never acknowledged stays at zero
         edn_req[3].write(true);
         bool stale = false;
         for (unsigned i = 0; i < 8; ++i) {

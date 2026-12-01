@@ -40,10 +40,16 @@ isolate). Cold-domain assert clears isolate / FLR counters, so those
 survive a cool/FLR reset. `ISOLATE_REQ_PINEN_REG` clears on cold only
 when the isolate pin is low.
 
-FLR: rising `cfg_flr_pf_active_i` sets `ISOLATE_REQ_SMC_REG.bit0`. If
-the reset-duration counter is non-zero, `rst_cool_no` asserts after
-`FLR_COUNTER_VALUE × ref_clk_period_ns` and holds for
-`FLR_RESET_COUNTER_VALUE × ref_clk_period_ns`.
+Isolation sequence: rising `isolate_sequence_trigger_i` sets
+`ISOLATE_REQ_SMC_REG.bit0`. If the reset-duration counter is non-zero and
+no earlier sequence is still holding the cool reset, `rst_cool_no` asserts
+`(FLR_COUNTER_VALUE + 1) × ref_clk_period_ns` after the edge and holds for
+`FLR_RESET_COUNTER_VALUE × ref_clk_period_ns`. When `ISOLATE_REQ_SMCEN_REG`
+is non-zero and `isolate_req_ack_i` is high for every enabled bit, the
+assertion comes one reference clock after the clock that sees the
+acknowledges. The cause (`seq_ack`, `seq_timeout`, or `pin` for a fall of
+`rst_cool_ni` outside the hold) is read from `ISOLATE_REQ_VIS[5:4]`, and the
+acknowledges at the assertion from `ISOLATE_REQ_ACK_CAPTURE`.
 
 `smc-vp` binds `reg_socket` on the peripheral router and wires every
 reset pin to platform signals, including WDT first/second timeout from
@@ -56,7 +62,8 @@ the cluster.
 |`powergood_i` `rst_cold_ni` `fuse_reset_ni` |`sc_in<bool>` |Local signals
 |`rst_ext_wdt_ni` |`sc_in<bool>` |Tied deasserted
 |`smc_wdt_*_timeout_i` |`sc_in<bool>` |Cluster first/second timeout
-|`rst_cool_ni` `isolate_req_pin_i` `cfg_flr_pf_active_i` |`sc_in<bool>` |Local signals
+|`rst_cool_ni` `isolate_req_pin_i` `isolate_sequence_trigger_i` |`sc_in<bool>` |Local signals
+|`isolate_req_ack_i` |`sc_in<uint32_t>` |Local signal, `isolate_req_ack` CCI parameter
 |`ss_reset_complete_i` `captured_straps_i` |`sc_in` |Local signals
 |`rst_*_no` / `powergood_stable_o` / `sync_irq_o` |`sc_out<bool>` |Local signals
 |`isolate_req_o` `ss_config_o` |`sc_out<uint32_t>` |Local signals
@@ -65,7 +72,7 @@ the cluster.
 
 ----
   pins / JTAG / TLM ──► process_state_change ──► derive()
-  cfg_flr rising ──► flr_kick ──► flr_assert / flr_deassert
+  trigger rising ──► flr_kick ──► flr_assert / flr_deassert
                                     │
                          output_method ──► rst_* / isolate / ss_reset_ctrl
 ----

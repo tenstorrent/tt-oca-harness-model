@@ -21,7 +21,8 @@
  *   uart_wrap         @ 0xC000_6000; 16550 @ +0x100 (D3=U1 macros below)
  *   telemetry wrap    @ 0xC000_9000 (instances +0x100, size 0x300)
  *   system_timer_octs @ 0xC000_A000
- *   AOU CSRs          @ 0xC000_C000 (D1=A VP-only park; not in smc_top)
+ *   PWM               @ 0xC000_C000 (named stub)
+ *   AOU CSRs          @ 0xC000_D000 (VP-only park; not in smc_top)
  *   oca_i3c_wrap_0    @ 0xC003_A000
  *   PLL / PVT         @ 0xC040_2000 / 0xC040_5C00 (smc_external)
  * PLIC/CLINT/BEU remain at VP local-alias bases until Phase 3 (D2=P1). */
@@ -45,8 +46,9 @@
 #define SMC_UART3_BASE       0xC0006D00ULL
 #define SMC_EFUSE_MAP_BASE   0xC0007000ULL  /* named stub */
 #define SMC_EFUSE_CTRL_BASE  0xC0008000ULL  /* named stub */
-/* AOU: D1=A VP-only park in the post-UART gap (not an smc_top slot). */
-#define SMC_AOU_BASE         0xC000C000ULL
+/* AOU: VP-only park above the PWM window (not an smc_top slot). */
+#define SMC_PWM_BASE         0xC000C000ULL
+#define SMC_AOU_BASE         0xC000D000ULL
 #define SMC_TELEMETRY_BASE   0xC0009000ULL
 #define SMC_TELEMETRY0_BASE  (SMC_TELEMETRY_BASE + 0x000ULL)
 #define SMC_TELEMETRY1_BASE  (SMC_TELEMETRY_BASE + 0x100ULL)

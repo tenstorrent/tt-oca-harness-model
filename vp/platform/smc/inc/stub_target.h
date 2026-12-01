@@ -11,8 +11,10 @@
 //   * Reads return a per-offset reset value (default 0) and complete with
 //     TLM_OK_RESPONSE.  Out-of-window offsets are RAZ (read-as-zero).
 //   * Writes are accepted and ignored (WI) unless `store_writes` is true,
-//     in which case byte values are retained and later reads return them
-//     (used by the remote-die SMN stub behind AOU for catch-all readback).
+//     in which case byte values are retained and later reads return them,
+//     falling back to the reset value for bytes not yet written (used by the
+//     remote-die SMN stub behind AOU for catch-all readback and by register
+//     stubs that need read-back).
 //   * Optionally logs a one-shot DEBUG message on the first access so decode
 //     holes show up in traces without spamming the log.
 //   * Optionally exposes an `irq_o` line a testbench can pulse to inject an
@@ -98,7 +100,7 @@ private:
             if (store_writes_) {
                 for (unsigned i = 0; i < len; ++i) {
                     const auto it = stored_.find(addr + i);
-                    ptr[i] = (it == stored_.end()) ? 0 : it->second;
+                    ptr[i] = (it == stored_.end()) ? reset_byte(addr + i) : it->second;
                 }
             } else {
                 const uint32_t v = lookup(addr);
@@ -113,6 +115,11 @@ private:
 
         trans.set_response_status(tlm::TLM_OK_RESPONSE);
         delay += sc_core::sc_time(1, sc_core::SC_NS);
+    }
+
+    uint8_t reset_byte(uint64_t offset) const
+    {
+        return static_cast<uint8_t>((lookup(offset & ~uint64_t{3}) >> (8 * (offset & 3))) & 0xFFu);
     }
 
     uint32_t lookup(uint64_t offset) const

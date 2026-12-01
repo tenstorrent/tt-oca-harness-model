@@ -11,7 +11,8 @@
 //   • WDT second-timeout forcing core/WDT reset
 //   • per-subsystem reset-control bundle (SS_COLD/WARM/HOLD/FORCE) → ss_reset_ctrl_o
 //   • JTAG overrides (cold reset + per-subsystem warm reset)
-//   • FLR cool-reset flow: isolate_req_smc set, skip_mem_repair, rst_cool_no pulse
+//   • isolation sequence: isolate_req_smc set, skip_mem_repair, rst_cool_no pulse at N+1,
+//     early end on isolate_req_ack_i, cool reset cause and ACK_CAPTURE records
 //   • isolate-request logic (SW reg + pin-enable + smc-enable)
 //   • reset_unit 0x90/0x94 is a hole; straps addrmap reflects captured straps
 //   • register reset domains: cold reset clears all; cool reset retains FLR regs
@@ -159,7 +160,8 @@ struct tb : sc_core::sc_module {
     sc_core::sc_signal<bool>     wdt_second{"wdt_second"};
     sc_core::sc_signal<bool>     rst_cool_n{"rst_cool_n"};
     sc_core::sc_signal<bool>     isolate_pin{"isolate_pin"};
-    sc_core::sc_signal<bool>     cfg_flr{"cfg_flr"};
+    sc_core::sc_signal<bool>     isolate_trigger{"isolate_trigger"};
+    sc_core::sc_signal<uint32_t> isolate_ack{"isolate_ack"};
     sc_core::sc_signal<uint32_t> ss_reset_complete{"ss_reset_complete"};
     sc_core::sc_signal<uint64_t> straps{"straps"};
 
@@ -194,7 +196,8 @@ struct tb : sc_core::sc_module {
         dut.smc_wdt_second_timeout_i(wdt_second);
         dut.rst_cool_ni(rst_cool_n);
         dut.isolate_req_pin_i(isolate_pin);
-        dut.cfg_flr_pf_active_i(cfg_flr);
+        dut.isolate_sequence_trigger_i(isolate_trigger);
+        dut.isolate_req_ack_i(isolate_ack);
         dut.ss_reset_complete_i(ss_reset_complete);
         dut.captured_straps_i(straps);
         strap_dut.captured_straps_i(straps);
@@ -227,7 +230,8 @@ struct tb : sc_core::sc_module {
         wdt_second.write(false);
         rst_cool_n.write(true);
         isolate_pin.write(false);
-        cfg_flr.write(false);
+        isolate_trigger.write(false);
+        isolate_ack.write(0);
         settle();
     }
 
@@ -323,7 +327,7 @@ struct tb : sc_core::sc_module {
         EXPECT_EQ(uint32_t(0), drv.read(0x90));
         EXPECT_EQ(uint32_t(0), drv.read(0x94));
         EXPECT_EQ(uint32_t(0x12345678u), strap_drv.read(smc::straps_cfg::OFF_STRAPS_LO));
-        EXPECT_EQ(uint32_t(0x0AFEF00Du), strap_drv.read(smc::straps_cfg::OFF_STRAPS_HI));
+        EXPECT_EQ(uint32_t(0x4AFEF00Du), strap_drv.read(smc::straps_cfg::OFF_STRAPS_HI));
         strap_drv.write(smc::straps_cfg::OFF_STRAPS_LO, 0xDEADBEEFu);
         EXPECT_EQ(uint32_t(0x12345678u), strap_drv.read(smc::straps_cfg::OFF_STRAPS_LO));
         uint32_t scratch = 0;
@@ -426,33 +430,124 @@ struct tb : sc_core::sc_module {
         std::cout << "  [PASS] isolate-request logic (SW + pin-enable)\n";
 
         // ------------------------------------------------------------------
-        // 12. FLR cool-reset flow + smc-enable isolate.
+        // 12. Isolation sequence + smc-enable isolate. The cool reset asserts
+        //     N+1 reference clocks after the trigger edge and holds for M.
         // ------------------------------------------------------------------
-        drv.write(reset_unit_cfg::ISOLATE_REQ_SMCEN_REG, 0x00000010u); // SS4 via FLR
-        drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_COUNTER_VALUE, 2);       // delay 2 cycles
-        drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_RESET_COUNTER_VALUE, 4); // hold 4 cycles
+        drv.write(reset_unit_cfg::ISOLATE_REQ_SMCEN_REG, 0x00000010u); // SS4 via the sequence
+        drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_COUNTER_VALUE, 2);       // N = 2
+        drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_RESET_COUNTER_VALUE, 4); // M = 4
         settle();
-        // Rising edge of FLR active.
-        cfg_flr.write(true);
-        settle();
+        EXPECT_EQ(uint32_t(0), drv.read(reset_unit_cfg::ISOLATE_REQ_VIS) >> 4);
+        isolate_trigger.write(true);
+        settle();                                              // T0 + 2 ns
         EXPECT_EQ(uint32_t(1), drv.read(reset_unit_cfg::ISOLATE_REQ_SMC_REG) & 1u);
         EXPECT_EQ(uint32_t(0x00000010u), isolate_req.read()); // smcen & smc latch
         EXPECT_TRUE(skip_mem_repair.read());
-        EXPECT_TRUE(cool_no.read());  // not yet asserted (delay = 2 × 10 ns)
-        // After the delay the cool reset asserts (low).
-        sc_core::wait(25, SC_NS);
-        EXPECT_TRUE(!cool_no.read());
-        // After the hold window it releases (high) again.
-        sc_core::wait(50, SC_NS);
         EXPECT_TRUE(cool_no.read());
-        // Software clears the isolate-smc latch by writing the register.
+        sc_core::wait(25, SC_NS);                              // T0 + 27 ns: N+1 = 3 clocks is 30 ns
+        EXPECT_TRUE(cool_no.read());
+        sc_core::wait(5, SC_NS);                               // T0 + 32 ns
+        EXPECT_TRUE(!cool_no.read());
+        // A trigger edge during the hold is dropped.
+        isolate_trigger.write(false);
+        settle();
+        isolate_trigger.write(true);
+        sc_core::wait(36, SC_NS);                              // T0 + 70 ns: the hold ends at 70
+        EXPECT_TRUE(!cool_no.read());
+        sc_core::wait(7, SC_NS);
+        EXPECT_TRUE(cool_no.read());
+        sc_core::wait(100, SC_NS);
+        EXPECT_TRUE(cool_no.read());                           // no second pulse
+        EXPECT_EQ(uint32_t(smc::reset_unit_cfg::COOL_CAUSE_SEQ_TIMEOUT),
+                  (drv.read(reset_unit_cfg::ISOLATE_REQ_VIS) >> 4) & 3u);
+        EXPECT_EQ(uint32_t(0), drv.read(reset_unit_cfg::ISOLATE_REQ_ACK_CAPTURE));
+        // ISOLATE_REQ_SMC_REG is write-1-to-clear: a write of 0 changes nothing.
+        drv.write(reset_unit_cfg::ISOLATE_REQ_SMC_REG, 0x0u);
+        settle();
+        EXPECT_EQ(uint32_t(1), drv.read(reset_unit_cfg::ISOLATE_REQ_SMC_REG) & 1u);
         drv.write(reset_unit_cfg::ISOLATE_REQ_SMC_REG, 0x1u);
         settle();
         EXPECT_EQ(uint32_t(0), drv.read(reset_unit_cfg::ISOLATE_REQ_SMC_REG) & 1u);
         EXPECT_EQ(uint32_t(0), isolate_req.read());
-        cfg_flr.write(false);
+        isolate_trigger.write(false);
         settle();
-        std::cout << "  [PASS] FLR cool-reset flow + isolate latch\n";
+        std::cout << "  [PASS] isolation sequence timing + isolate latch\n";
+
+        // ------------------------------------------------------------------
+        // 12b. isolate_req_ack_i ends the wait early once every SMCEN bit is
+        //      high; the cause and the captured acknowledges are recorded.
+        // ------------------------------------------------------------------
+        drv.write(reset_unit_cfg::ISOLATE_REQ_SMCEN_REG, 0x00000030u);
+        drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_COUNTER_VALUE, 10);
+        drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_RESET_COUNTER_VALUE, 4);
+        drv.write(reset_unit_cfg::ISOLATE_REQ_SMC_REG, 0x1u);
+        settle();
+        isolate_trigger.write(true);
+        settle();                                              // T0 + 2 ns
+        isolate_ack.write(0x00000010u);                        // one of two enabled bits
+        sc_core::wait(20, SC_NS);                              // T0 + 22 ns
+        EXPECT_TRUE(cool_no.read());
+        isolate_ack.write(0x00000030u);                        // seen in clock 3, asserts in clock 4
+        sc_core::wait(15, SC_NS);                              // T0 + 37 ns
+        EXPECT_TRUE(cool_no.read());
+        sc_core::wait(6, SC_NS);                               // T0 + 43 ns: asserted at 40
+        EXPECT_TRUE(!cool_no.read());
+        EXPECT_EQ(uint32_t(smc::reset_unit_cfg::COOL_CAUSE_SEQ_ACK),
+                  (drv.read(reset_unit_cfg::ISOLATE_REQ_VIS) >> 4) & 3u);
+        EXPECT_EQ(uint32_t(0x30u), drv.read(reset_unit_cfg::ISOLATE_REQ_ACK_CAPTURE));
+        // A fall of the cool reset pin while the sequence holds the cool reset is
+        // that reset, not a pin cool reset.
+        rst_cool_n.write(false);
+        settle();
+        rst_cool_n.write(true);
+        sc_core::wait(50, SC_NS);                              // the hold ends at T0 + 80 ns
+        EXPECT_TRUE(cool_no.read());
+        EXPECT_EQ(uint32_t(smc::reset_unit_cfg::COOL_CAUSE_SEQ_ACK),
+                  (drv.read(reset_unit_cfg::ISOLATE_REQ_VIS) >> 4) & 3u);
+        isolate_ack.write(0);
+        isolate_trigger.write(false);
+        settle();
+        // The cause and the capture survive the cool reset and the registers
+        // that hold them keep their values.
+        EXPECT_EQ(uint32_t(0x30u), drv.read(reset_unit_cfg::ISOLATE_REQ_ACK_CAPTURE));
+        EXPECT_EQ(uint32_t(0x30u), drv.read(reset_unit_cfg::ISOLATE_REQ_SMCEN_REG));
+
+        // Acknowledges that do not cover every SMCEN bit leave the full timeout.
+        drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_COUNTER_VALUE, 3);
+        drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_RESET_COUNTER_VALUE, 2);
+        drv.write(reset_unit_cfg::ISOLATE_REQ_SMC_REG, 0x1u);
+        settle();
+        isolate_ack.write(0x00000010u);
+        isolate_trigger.write(true);
+        settle();
+        sc_core::wait(35, SC_NS);                              // T0 + 37 ns: N+1 = 4 clocks is 40 ns
+        EXPECT_TRUE(cool_no.read());
+        sc_core::wait(6, SC_NS);
+        EXPECT_TRUE(!cool_no.read());
+        EXPECT_EQ(uint32_t(smc::reset_unit_cfg::COOL_CAUSE_SEQ_TIMEOUT),
+                  (drv.read(reset_unit_cfg::ISOLATE_REQ_VIS) >> 4) & 3u);
+        EXPECT_EQ(uint32_t(0x10u), drv.read(reset_unit_cfg::ISOLATE_REQ_ACK_CAPTURE));
+        sc_core::wait(30, SC_NS);
+        EXPECT_TRUE(cool_no.read());
+        isolate_ack.write(0);
+        isolate_trigger.write(false);
+
+        // N = 0 asserts one clock after the trigger edge.
+        drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_COUNTER_VALUE, 0);
+        drv.write(reset_unit_cfg::ISOLATE_REQ_SMC_REG, 0x1u);
+        settle();
+        isolate_trigger.write(true);
+        sc_core::wait(5, SC_NS);
+        EXPECT_TRUE(cool_no.read());
+        sc_core::wait(10, SC_NS);                              // T0 + 15 ns: asserted at 10
+        EXPECT_TRUE(!cool_no.read());
+        sc_core::wait(20, SC_NS);                              // the hold ends at T0 + 30 ns
+        EXPECT_TRUE(cool_no.read());
+        isolate_trigger.write(false);
+        drv.write(reset_unit_cfg::ISOLATE_REQ_SMC_REG, 0x1u);
+        drv.write(reset_unit_cfg::ISOLATE_REQ_SMCEN_REG, 0x0u);
+        settle();
+        std::cout << "  [PASS] isolate_req_ack_i, cause and ACK_CAPTURE records\n";
 
         // ------------------------------------------------------------------
         // 13. Cool reset (from pin) retains FLR registers but clears SS regs.
@@ -464,6 +559,8 @@ struct tb : sc_core::sc_module {
         rst_cool_n.write(false);   // assert primary (cool-from-pin), cold stays up
         settle();
         EXPECT_TRUE(!primary_smc.read());
+        EXPECT_EQ(uint32_t(smc::reset_unit_cfg::COOL_CAUSE_PIN),
+                  (drv.read(reset_unit_cfg::ISOLATE_REQ_VIS) >> 4) & 3u);
         EXPECT_TRUE(cold_stable_smc.read()); // cold domain not asserted
         rst_cool_n.write(true);
         settle();
@@ -617,8 +714,6 @@ struct tb : sc_core::sc_module {
             EXPECT_TRUE(dut.dbg_ss_reset_ctrl(0).cold_reset_n);   // bit0 of 0x5
             EXPECT_TRUE(!dut.dbg_ss_reset_ctrl(1).cold_reset_n);  // bit1 forced low
             EXPECT_TRUE(dut.dbg_ss_reset_ctrl(2).cold_reset_n);   // bit2 of 0x5
-            // ISOLATE_REQ_VIS cool_n_out (bit8) reflects the forced-low cool reset.
-            EXPECT_EQ(uint32_t(0), drv.read(reset_unit_cfg::ISOLATE_REQ_VIS) & (1u << 8));
             dut.set_jtag_ctrl(smc::jtag_reset_ctrl{}); // clear overrides
             settle();
             EXPECT_TRUE(cool_no.read());
@@ -638,6 +733,9 @@ struct tb : sc_core::sc_module {
         rst_cold_n.write(true);
         isolate_pin.write(false);
         settle();
+        // The cool reset cause and the ack capture are cold-domain state.
+        EXPECT_EQ(uint32_t(0), drv.read(reset_unit_cfg::ISOLATE_REQ_VIS) >> 4);
+        EXPECT_EQ(uint32_t(0), drv.read(reset_unit_cfg::ISOLATE_REQ_ACK_CAPTURE));
         // PINEN retained (pin was high); other cold-domain regs cleared.
         EXPECT_EQ(uint32_t(0x000000FFu), drv.read(reset_unit_cfg::ISOLATE_REQ_PINEN_REG));
         EXPECT_EQ(uint32_t(0), drv.read(reset_unit_cfg::ISOLATE_REQ_REG));
@@ -646,22 +744,22 @@ struct tb : sc_core::sc_module {
         std::cout << "  [PASS] cold reset retains PINEN when isolate pin high\n";
 
         // ------------------------------------------------------------------
-        // 22. FLR with reset-duration counter == 0: flr_kick returns early,
+        // 22. Trigger with reset-duration counter == 0: flr_kick returns early,
         //     no rst_cool_no pulse is generated.
         // ------------------------------------------------------------------
         drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_RESET_COUNTER_VALUE, 0);
         drv.write(reset_unit_cfg::ISOLATE_REQ_FLR_COUNTER_VALUE, 3);
         settle();
         EXPECT_TRUE(cool_no.read());
-        cfg_flr.write(true);       // rising edge → flr_kick (early return, no pulse)
+        isolate_trigger.write(true);       // rising edge → flr_kick (early return, no pulse)
         settle();
         EXPECT_EQ(uint32_t(1), drv.read(reset_unit_cfg::ISOLATE_REQ_SMC_REG) & 1u);
         sc_core::wait(60, SC_NS);
         EXPECT_TRUE(cool_no.read()); // still de-asserted: no pulse was scheduled
-        cfg_flr.write(false);
+        isolate_trigger.write(false);
         drv.write(reset_unit_cfg::ISOLATE_REQ_SMC_REG, 0x1u); // clear latch
         settle();
-        std::cout << "  [PASS] FLR with reset-counter 0 suppresses cool pulse\n";
+        std::cout << "  [PASS] trigger with reset-counter 0 suppresses cool pulse\n";
 
         // ------------------------------------------------------------------
         // 23. reset_ctrl_t stream + sc_trace overloads (header coverage).

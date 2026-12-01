@@ -15,7 +15,7 @@
  * is 0, write a token first and read it back.
  *
  * Covers realignment Phases 1-3.  The one remaining deliberate deviation from
- * smc_local_xbar_pkg.sv is the VP-only AOU park at 0xC000_C000 (D1=A), which
+ * smc_local_xbar_pkg.sv is the VP-only AOU park at 0xC000_D000, which
  * has no RTL slot; everything else checked here is at its RTL base.
  */
 #include "smc_common.h"
@@ -33,6 +33,10 @@ extern int printf(const char *fmt, ...);
  * proves the timer moved. */
 #define OLD_AVSBUS_BASE     0xC0008000ULL
 #define OLD_AOU_BASE        0xC0004000ULL
+
+#define PWM_REGWEN          0x04u
+#define PWM_REGWEN_RESET    0x1u
+#define PWM_PWM_EN          0x0Cu
 
 #define AOU_IP_VERSION      0x00u
 #define AOU_IP_VERSION_EXP  0x00010000u
@@ -101,7 +105,12 @@ int main(void)
               0xFFFFFFFFu, TEL_INTR_MASK);
     REG_WRITE(SMC_TELEMETRY0_BASE + TEL_INTR_ENABLE, 0u);
 
-    printf("AOU @ VP park 0xC000_C000 (D1=A):\n");
+    printf("PWM @ 0xC000_C000:\n");
+    expect_eq("PWM REGWEN reset", REG_READ(SMC_PWM_BASE + PWM_REGWEN), PWM_REGWEN_RESET);
+    expect_rw("PWM PWM_EN", SMC_PWM_BASE + PWM_PWM_EN, 0x5u, 0x5u);
+    REG_WRITE(SMC_PWM_BASE + PWM_PWM_EN, 0u);
+
+    printf("AOU @ VP park 0xC000_D000:\n");
     expect_eq("AOU IP_VERSION", REG_READ(SMC_AOU_BASE + AOU_IP_VERSION),
               AOU_IP_VERSION_EXP);
 

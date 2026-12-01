@@ -64,7 +64,8 @@ reset_unit::reset_unit(sc_core::sc_module_name name, reset_unit_cfg cfg)
     , smc_wdt_second_timeout_i("smc_wdt_second_timeout_i")
     , rst_cool_ni("rst_cool_ni")
     , isolate_req_pin_i("isolate_req_pin_i")
-    , cfg_flr_pf_active_i("cfg_flr_pf_active_i")
+    , isolate_sequence_trigger_i("isolate_sequence_trigger_i")
+    , isolate_req_ack_i("isolate_req_ack_i")
     , ss_reset_complete_i("ss_reset_complete_i")
     , captured_straps_i("captured_straps_i")
     , powergood_stable_o("powergood_stable_o")
@@ -121,8 +122,8 @@ reset_unit::reset_unit(sc_core::sc_module_name name, reset_unit_cfg cfg)
     SC_METHOD(input_method);
     sensitive << powergood_i << rst_cold_ni << fuse_reset_ni << rst_ext_wdt_ni
               << smc_wdt_first_timeout_i << smc_wdt_second_timeout_i
-              << rst_cool_ni << isolate_req_pin_i << cfg_flr_pf_active_i
-              << ss_reset_complete_i << captured_straps_i;
+              << rst_cool_ni << isolate_req_pin_i << isolate_sequence_trigger_i
+              << isolate_req_ack_i << ss_reset_complete_i << captured_straps_i;
     dont_initialize();
 
     // SC_METHOD: FLR cool-reset pulse edges.
@@ -152,7 +153,8 @@ reset_unit::reset_unit(sc_core::sc_module_name name, reset_unit_cfg cfg)
 void reset_unit::start_of_simulation()
 {
     ss_reset_complete_ = ss_reset_complete_i.read();
-    prev_flr_active_   = cfg_flr_pf_active_i.read();
+    prev_trigger_      = isolate_sequence_trigger_i.read();
+    prev_cool_pin_n_   = rst_cool_ni.read();
 
     const derived_t d = derive();
     prev_primary_n_ = d.rst_primary_n;
@@ -249,45 +251,86 @@ void reset_unit::clear_cold_regs(bool isolate_pin)
     isolate_req_smcen_reg_ = 0;
     flr_counter_value_       = 0;
     flr_reset_counter_value_ = 0;
+    cool_reset_cause_        = reset_unit_cfg::COOL_CAUSE_NONE;
+    ack_capture_             = 0;
     // ISOLATE_REQ_PINEN_REG resets only when the isolate pin is low
     // (smc_cool_reset_wrap.sv: reset gated by ~isolate_req_pin_sync_smc).
     if (!isolate_pin) {
         isolate_req_pinen_reg_ = 0;
     }
-    // A cold reset must not be followed by an FLR event scheduled earlier.
+    // A cold reset abandons a sequence in progress.
     flr_assert_event_.cancel();
     flr_deassert_event_.cancel();
-    flr_cool_n_ = true;
+    flr_cool_n_  = true;
+    seq_busy_    = false;
+    seq_waiting_ = false;
 }
 
 // ---------------------------------------------------------------------------
-// FLR cool-reset pulse
+// Isolation sequence
 // ---------------------------------------------------------------------------
+
+bool reset_unit::acks_done(uint32_t acks) const
+{
+    return isolate_req_smcen_reg_ != 0 &&
+           (acks & isolate_req_smcen_reg_) == isolate_req_smcen_reg_;
+}
 
 void reset_unit::flr_kick()
 {
-    // RTL: the cool-reset flow requires the reset-duration counter to be > 0;
-    // a value of 0 prevents initiation regardless of the delay counter.
-    if (flr_reset_counter_value_ == 0) {
+    // A zero hold prevents the sequence from starting whatever the timeout is,
+    // and a trigger edge before the previous hold ends is dropped.
+    if (flr_reset_counter_value_ == 0 || seq_busy_) {
         return;
     }
-    const sc_core::sc_time assert_at  = ref_clk_period_ * double(flr_counter_value_);
+    seq_busy_    = true;
+    seq_waiting_ = flr_counter_value_ != 0;
+    seq_start_   = sc_core::sc_time_stamp();
+
+    const sc_core::sc_time assert_at =
+        ref_clk_period_ * (double(flr_counter_value_) + 1.0);
     const sc_core::sc_time release_at =
-        ref_clk_period_ * double(uint64_t(flr_counter_value_) + flr_reset_counter_value_);
+        assert_at + ref_clk_period_ * double(flr_reset_counter_value_);
 
     flr_assert_event_.notify(assert_at);
     flr_deassert_event_.notify(release_at);
 }
 
+void reset_unit::check_acks()
+{
+    if (!seq_waiting_ || !acks_done(isolate_req_ack_i.read())) {
+        return;
+    }
+    // The acknowledge is first seen in reference clock `seen`; the wait counts
+    // clocks 1..N and the cool reset asserts one clock after the one that sees it.
+    const double elapsed = (sc_core::sc_time_stamp() - seq_start_) / ref_clk_period_;
+    const uint64_t seen  = static_cast<uint64_t>(elapsed) + 1;
+    if (seen >= flr_counter_value_) {
+        return;
+    }
+    const sc_core::sc_time assert_at  = ref_clk_period_ * double(seen + 1);
+    const sc_core::sc_time release_at =
+        assert_at + ref_clk_period_ * double(flr_reset_counter_value_);
+
+    flr_assert_event_.notify(seq_start_ + assert_at - sc_core::sc_time_stamp());
+    flr_deassert_event_.notify(seq_start_ + release_at - sc_core::sc_time_stamp());
+}
+
 void reset_unit::flr_assert_method()
 {
-    flr_cool_n_ = false; // assert cool reset (active-low)
+    const uint32_t acks = isolate_req_ack_i.read();
+    seq_waiting_      = false;
+    cool_reset_cause_ = acks_done(acks) ? reset_unit_cfg::COOL_CAUSE_SEQ_ACK
+                                        : reset_unit_cfg::COOL_CAUSE_SEQ_TIMEOUT;
+    ack_capture_      = acks;
+    flr_cool_n_       = false; // assert cool reset (active-low)
     process_state_change();
 }
 
 void reset_unit::flr_deassert_method()
 {
     flr_cool_n_ = true;  // release cool reset
+    seq_busy_   = false;
     process_state_change();
 }
 
@@ -300,14 +343,24 @@ void reset_unit::input_method()
     // Track the synced subsystem reset-complete status.
     ss_reset_complete_ = ss_reset_complete_i.read();
 
-    // Detect the rising edge of cfg_flr_pf_active: set the HW isolate-request
-    // latch and start the cool-reset pulse sequence.
-    const bool flr_active = cfg_flr_pf_active_i.read();
-    if (flr_active && !prev_flr_active_) {
+    // Rising edge of the trigger: set the HW isolate-request latch and start
+    // the isolation sequence.
+    const bool trigger = isolate_sequence_trigger_i.read();
+    if (trigger && !prev_trigger_) {
         isolate_req_smc_reg_ = 1; // bit0 set by HW; software clears it
         flr_kick();
     }
-    prev_flr_active_ = flr_active;
+    prev_trigger_ = trigger;
+
+    // A fall of the cool reset pin while the sequence is not holding the cool
+    // reset is the cause of the next cool reset.
+    const bool cool_pin_n = rst_cool_ni.read();
+    if (prev_cool_pin_n_ && !cool_pin_n && flr_cool_n_) {
+        cool_reset_cause_ = reset_unit_cfg::COOL_CAUSE_PIN;
+    }
+    prev_cool_pin_n_ = cool_pin_n;
+
+    check_acks();
 
     process_state_change();
 }
@@ -411,19 +464,15 @@ bool reset_unit::reg_read(uint64_t off, uint32_t& data) const
     case reset_unit_cfg::ISOLATE_REQ_PINEN_REG: data = isolate_req_pinen_reg_; break;
     case reset_unit_cfg::ISOLATE_REQ_SMC_REG:  data = isolate_req_smc_reg_ & 1u; break;
     case reset_unit_cfg::ISOLATE_REQ_SMCEN_REG: data = isolate_req_smcen_reg_; break;
-    case reset_unit_cfg::ISOLATE_REQ_VIS: {
-        // bit0 = isolate_req_pin, bit4 = cool_reset_n_in, bit8 = cool_reset_n_out
-        const bool cool_no = jtag_.cool_reset_n_ovrd ? jtag_.cool_reset_n_val
-                                                     : flr_cool_n_;
-        data = (isolate_req_pin_i.read() ? (1u << 0) : 0u) |
-               (rst_cool_ni.read()       ? (1u << 4) : 0u) |
-               (cool_no                  ? (1u << 8) : 0u);
+    case reset_unit_cfg::ISOLATE_REQ_VIS:
+        data = (isolate_req_pin_i.read() ? 1u : 0u) | (cool_reset_cause_ << 4);
         break;
-    }
     case reset_unit_cfg::ISOLATE_REQ_FLR_COUNTER_VALUE:
         data = flr_counter_value_; break;
     case reset_unit_cfg::ISOLATE_REQ_FLR_RESET_COUNTER_VALUE:
         data = flr_reset_counter_value_; break;
+    case reset_unit_cfg::ISOLATE_REQ_ACK_CAPTURE:
+        data = ack_capture_; break;
     default:
         // Hole inside the window: RAZ.
         break;
@@ -461,11 +510,15 @@ bool reset_unit::reg_write(uint64_t off, uint32_t data)
     case reset_unit_cfg::ISOLATE_REQ_REG:    isolate_req_reg_       = data; break;
     case reset_unit_cfg::ISOLATE_REQ_PINEN_REG: isolate_req_pinen_reg_ = data; break;
     case reset_unit_cfg::ISOLATE_REQ_SMC_REG:
-        // HW sets bit0 on FLR; a software write (any bit enabled) clears it.
-        isolate_req_smc_reg_ = 0;
+        // Write-1-to-clear; a write of 0 leaves the bit unchanged.
+        isolate_req_smc_reg_ &= ~(data & 1u);
         break;
-    case reset_unit_cfg::ISOLATE_REQ_SMCEN_REG: isolate_req_smcen_reg_ = data; break;
+    case reset_unit_cfg::ISOLATE_REQ_SMCEN_REG:
+        isolate_req_smcen_reg_ = data;
+        check_acks();
+        break;
     case reset_unit_cfg::ISOLATE_REQ_VIS:    /* SW read-only */         break;
+    case reset_unit_cfg::ISOLATE_REQ_ACK_CAPTURE: /* SW read-only */    break;
     case reset_unit_cfg::ISOLATE_REQ_FLR_COUNTER_VALUE:
         flr_counter_value_ = data; break;
     case reset_unit_cfg::ISOLATE_REQ_FLR_RESET_COUNTER_VALUE:
@@ -621,6 +674,8 @@ void reset_unit::dump_state(std::ostream& os) const
        << "  ISOLATE_REQ_SMC   = 0x" << std::setw(8) << (isolate_req_smc_reg_ & 1u) << "\n"
        << "  FLR_COUNTER       = 0x" << std::setw(8) << flr_counter_value_ << "\n"
        << "  FLR_RESET_COUNTER = 0x" << std::setw(8) << flr_reset_counter_value_ << "\n"
+       << "  COOL_RESET_CAUSE  = 0x" << std::setw(8) << cool_reset_cause_ << "\n"
+       << "  ACK_CAPTURE       = 0x" << std::setw(8) << ack_capture_ << "\n"
        << std::dec << std::setfill(' ')
        << "  derived: powergood_stable=" << d.powergood_stable
        << " cold_n=" << d.stable_cold_rst_n

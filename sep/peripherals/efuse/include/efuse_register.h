@@ -1181,9 +1181,9 @@ public:
 };
 
 /**
- * SEP_ROM_CTRL — SEP ROM Endianness and Swap Control
+ * SEP_ROM_CTRL — Reserved
  *
- * Read-only shadow; controls ROM byte-swap behavior for SEP firmware loading.
+ * Read-only shadow of a reserved word. No SEP logic reads it.
  *
  * Access : Read-Only (shadow loaded via backdoor)
  * Reset  : 0x00000000
@@ -1198,9 +1198,7 @@ public:
     // read_mask=0xFFFFFFFF, write_mask=0x0, reset=0x0
     SEP_ROM_CTRL_type(std::string reg_name, memory_type &memory, unsigned int offset)
       : regmodel::Reg<N>(reg_name, memory, offset, 0xffffffff, 0x0, 0x00000000),
-        rom_endianness_ctrl(reg_name + ".rom_endianness_ctrl", *this, 0,  1),
-        rom_swap_ctrl      (reg_name + ".rom_swap_ctrl",       *this, 1,  5),
-        reserved0          (reg_name + ".reserved0",           *this, 6, 26)
+        reserved0(reg_name + ".reserved0", *this, 0, 32)
     {
         this->set_read_write_restrictions(memory);
     }
@@ -1217,9 +1215,7 @@ public:
     using regmodel::Reg<N>::operator>>=;
     using regmodel::Reg<N>::operator<<=;
 
-    regmodel::Bitfield<N> rom_endianness_ctrl; ///< [0]    ROM endianness: 0=little, 1=big
-    regmodel::Bitfield<N> rom_swap_ctrl;       ///< [5:1]  Per-byte swap control mask
-    regmodel::Bitfield<N> reserved0;           ///< [31:6]
+    regmodel::Bitfield<N> reserved0; ///< [31:0]
 };
 
 /**

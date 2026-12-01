@@ -91,6 +91,7 @@ public:
       uint32_t get_ack_status() override;
    private:
       csrng_model& owner_;
+      void raise_exception(uint32_t ack);
       unsigned instance_;
       uint32_t last_ack_{0};
    };

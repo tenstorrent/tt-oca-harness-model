@@ -140,6 +140,9 @@ public:
     /// Captured GPIO strap word fed to reset_unit and the `straps` addrmap
     /// (smc_external + 0x3000). Fixed at power-on, so immutable.
     cci::cci_param<uint64_t, cci::CCI_IMMUTABLE_PARAM> captured_straps_p_;
+    /// Isolation acknowledge word driven into reset_unit `isolate_req_ack_i`.
+    /// Fixed at power-on, so immutable.
+    cci::cci_param<uint32_t, cci::CCI_IMMUTABLE_PARAM> isolate_req_ack_p_;
     // Test-only telemetry ATB inject (elaboration-time).  Firmware cannot drive
     // the ATB byte stream; one message can be pushed into a named receiver
     // before sc_start() so register-visible probe_id / counters are already
@@ -233,8 +236,8 @@ public:
     addr_router<64, 64>         beu_router{"beu_router", NUM_BEU};
     // periph_router outputs: reset, i2c[0..2], telemetry demux, uart[0..3],
     // gpio stub, i3c, pvt_wrap, pll_wrap, avsbus, aou, octs_system_timer,
-    // catch-all, misc/NDM/efuse/DTP/DFX stubs, i2c_ctrl, uart_wrap[4], straps.
-    addr_router<64, 32>         periph_router{"periph_router", 29};
+    // catch-all, misc/NDM/efuse/DTP/DFX/PWM stubs, i2c_ctrl, uart_wrap[4], straps.
+    addr_router<64, 32>         periph_router{"periph_router", 30};
     // Demux the 0x300 telemetry wrap into NUM_TELEMETRY 0x100 windows.
     // InBus=32: sits behind periph_router's 32-bit initiator outputs.
     addr_router<32, 32>         telemetry_router{"telemetry_router", NUM_TELEMETRY};
@@ -295,6 +298,9 @@ public:
     stub_target<32> stub_efuse_ctrl{"stub_efuse_ctrl"};
     stub_target<32> stub_dtp_ctrl{"stub_dtp_ctrl"};
     stub_target<32> stub_dfx_ctrl{"stub_dfx_ctrl"};
+    // pwm.rdl registers read back what was written; reset values are set at
+    // construction.
+    stub_target<32> stub_pwm{"stub_pwm", /*warn=*/true, /*store=*/true};
     // stub_cluster_ctrl / stub_ifetch / stub_data accept multiple initiator
     // binds (multi_stub_target) so that an always-bound idle initiator and a
     // cluster-only initiator (out[1]/cluster.ifetch/cluster.data) can share
@@ -319,7 +325,8 @@ public:
     sc_core::sc_signal<bool>    sig_wdt_second{"sig_wdt_second"};
     sc_core::sc_signal<bool>    sig_rst_cool{"sig_rst_cool"};
     sc_core::sc_signal<bool>    sig_isolate{"sig_isolate"};
-    sc_core::sc_signal<bool>    sig_flr{"sig_flr"};
+    sc_core::sc_signal<bool>    sig_isolate_trigger{"sig_isolate_trigger"};
+    sc_core::sc_signal<uint32_t> sig_isolate_ack{"sig_isolate_ack"};
     sc_core::sc_signal<uint32_t> sig_ss_complete{"sig_ss_complete"};
     sc_core::sc_signal<uint64_t> sig_straps{"sig_straps"};
 

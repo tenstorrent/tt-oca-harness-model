@@ -363,14 +363,14 @@ SC_MODULE(Tb) {
         assert(do_read(0x1A8) == 0);
         assert(do_read(0x1B8) == 0);
         do_write(0x1A8, 0x3ULL);
-        do_write(0x1B8, 0x7FULL);
+        do_write(0x1B8, 0xFFULL);
         assert(do_read(0x1A8) == 0);
         assert(do_read(0x1B8) == 0);
 
         dut.DMA_BUS_ERR_STATUS = 0x3ULL;
-        dut.PERIPH_BUS_ERR_STATUS = 0x15ULL; // aes + kmac + csrng
+        dut.PERIPH_BUS_ERR_STATUS = 0x95ULL; // aes + kmac + csrng + spi
         assert(do_read(0x1A8) == 0x3ULL);
-        assert(do_read(0x1B8) == 0x15ULL);
+        assert(do_read(0x1B8) == 0x95ULL);
 
         do_write(0x1B0, 0x1ULL);
         assert(do_read(0x1A8) == 0);
@@ -378,8 +378,8 @@ SC_MODULE(Tb) {
 
         do_write(0x1C0, 0x01ULL); // clear aes only
         assert((do_read(0x1B8) & 0x01ULL) == 0);
-        assert((do_read(0x1B8) & 0x14ULL) == 0x14ULL);
-        do_write(0x1C0, 0x7FULL);
+        assert((do_read(0x1B8) & 0x94ULL) == 0x94ULL);
+        do_write(0x1C0, 0xFFULL);
         assert(do_read(0x1B8) == 0);
         assert(do_read(0x1C0) == 0);
         std::cout << "[PASS] T15: DMA/PERIPH_BUS_ERR status/clear match RTL\n";

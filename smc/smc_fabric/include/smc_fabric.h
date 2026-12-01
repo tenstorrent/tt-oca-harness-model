@@ -372,13 +372,18 @@ private:
     static constexpr uint32_t PERIPH_MAIN_BASE = 0xC000'2000u;
     static constexpr uint32_t PERIPH_MAIN_END  = 0xC000'B800u;
 
-    // VP-ONLY: AOU CSR park (realignment decision D1=A).  The AOU is not part
-    // of smc_top, so it has no RTL slot; it is parked in the gap just above
-    // dfx_ctrl and routed to the peripheral port.  This window is the single
-    // deliberate deviation from smc_local_xbar_pkg.sv — every other range in
-    // this file is the RTL value.  Remove it if the AOU ever gains a real slot.
-    static constexpr uint32_t AOU_PARK_BASE = 0xC000'C000u;
-    static constexpr uint32_t AOU_PARK_END  = 0xC000'D000u;
+    // smc_pwm: SMC_TOP_SMC_PWM_{BASE_ADDR,SIZE} = 0xC000_C000 / 0x804, a
+    // peripheral-port range of its own beside periph_main.
+    static constexpr uint32_t PWM_BASE = 0xC000'C000u;
+    static constexpr uint32_t PWM_END  = 0xC000'C804u;
+
+    // VP-ONLY: AOU CSR park.  The AOU is not part of smc_top, so it has no RTL
+    // slot; it is parked in the unmapped gap above smc_pwm and routed to the
+    // peripheral port.  This window is the single deliberate deviation from
+    // smc_local_xbar_pkg.sv — every other range in this file is the RTL value.
+    // Remove it if the AOU ever gains a real slot.
+    static constexpr uint32_t AOU_PARK_BASE = 0xC000'D000u;
+    static constexpr uint32_t AOU_PARK_END  = 0xC000'E000u;
     static constexpr uint32_t PERIPH_EXT_BASE  = 0xC040'0000u;
     static constexpr uint32_t PERIPH_EXT_END   = 0xC080'0000u;
     // OCA I3C wraps live above the DMA window (smc_top.rdl); routed to

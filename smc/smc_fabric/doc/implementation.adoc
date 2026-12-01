@@ -157,6 +157,14 @@ On the outbound path the fabric overwrites `source_id`
 overwrite `axi_cache`. Filters read `source_id` and `prot[1]` (NS). Other
 extension fields pass through.
 
+Every internal master (JTAG, MMIO, data accelerator, log) enters with data,
+secure, privileged protection (`prot[2:0] = 0b101`) regardless of what the
+initiator drove. The outbound path then sets NS (`prot[1]`) before the filter
+sees it: the Xvisor remap always sets it, and the M-mode remap and the direct
+path (including `no_addr_remap`) set it to the inverse of bit 55 of the
+outgoing address. The SEP and system inputs leave the initiator's protection
+unchanged.
+
 ====== Modeling gaps versus RTL
 
 * No cycle-accurate crossbar arbitration, ID-width conversion, or clock
@@ -167,4 +175,5 @@ extension fields pass through.
 * Unmodelled offsets in the `smc_base_config` window are RAZ/WI rather
   than forwarded to `to_cpu_ctrl` (the platform splits that window).
 * Mailbox, DFD, and DFT are stubs on `smc-vp`.
-* AOU park decode (`to_periph`) is a VP-only window.
+* AOU park decode (`to_periph`) at `0xC000_D000` is a VP-only window. The
+  `smc_pwm` window at `0xC000_C000` (size `0x804`) is an RTL range.

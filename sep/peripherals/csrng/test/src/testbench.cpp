@@ -2132,9 +2132,17 @@ void testbench::run_tests()
     m_crng->hw_app_export[0]->send_command(update_words, 2, ack);
     interface_ok = interface_ok && (ack != 0) &&
                    (m_crng->hw_app_export[0]->get_ack_status() == ack);
+    uint32_t hw_exc_sts = 0;
+    m_test->register_read_32(csrng_basetest::HW_EXC_STS_OFFSET, hw_exc_sts);
+    interface_ok = interface_ok && (hw_exc_sts == 0x1u);
     m_crng->hw_app_export[0]->send_command(&instantiate, 1, ack);
     interface_ok = interface_ok && (ack == 0) &&
                    m_crng->hw_app_export[0]->is_ready();
+    m_test->register_read_32(csrng_basetest::HW_EXC_STS_OFFSET, hw_exc_sts);
+    interface_ok = interface_ok && (hw_exc_sts == 0x1u);
+    m_test->register_write_32(csrng_basetest::HW_EXC_STS_OFFSET, 0);
+    m_test->register_read_32(csrng_basetest::HW_EXC_STS_OFFSET, hw_exc_sts);
+    interface_ok = interface_ok && (hw_exc_sts == 0);
     const uint32_t generate = (2u << 12) | 0x3u;
     m_crng->hw_app_export[0]->send_command(&generate, 1, ack);
     interface_ok = interface_ok && (ack == 0) && m_crng->genbits_export->has_data();

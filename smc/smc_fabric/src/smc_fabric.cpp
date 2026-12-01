@@ -239,8 +239,13 @@ void smc_fabric::bt_internal(tlm::tlm_generic_payload& trans,
                               const char*               ingress)
 {
     const uint64_t orig = trans.get_address();
-    uint64_t addr = apply_alias_remap(orig,
-                                      trans.get_extension<smc_axi_extension>());
+    auto* ext = trans.get_extension<smc_axi_extension>();
+    if (ext) {
+        ext->set_fetch(false);
+        ext->set_secure(true);
+        ext->set_priv(true);
+    }
+    uint64_t addr = apply_alias_remap(orig, ext);
     trans.set_address(addr);
 
     const bool local = is_local(addr);
@@ -534,16 +539,19 @@ void smc_fabric::route_local(tlm::tlm_generic_payload& trans,
 // route_outbound — M-mode/Xvisor remap → outbound filter → output_axi
 // ---------------------------------------------------------------------------
 
+namespace {
+bool addr_bit55(uint64_t addr) { return ((addr >> 55) & 1u) != 0u; }
+} // namespace
+
 void smc_fabric::route_outbound(tlm::tlm_generic_payload& trans,
                                  sc_core::sc_time&         delay)
 {
     auto*   ext    = trans.get_extension<smc_axi_extension>();
     uint8_t src_id = ext ? static_cast<uint8_t>(ext->source_id & 0xFu)
                          : SMC_SRC_ID;
-    bool    ns     = ext ? ((ext->prot >> 1) & 1u) != 0u : false;
-
     uint64_t addr = trans.get_address();
     const char* path = "plain";
+    bool    ns     = !addr_bit55(addr);
 
     SIM_LOG_TRACE(this,
         "route_outbound " << tlm_cmd_str(trans)
@@ -557,11 +565,13 @@ void smc_fabric::route_outbound(tlm::tlm_generic_payload& trans,
             path = "mmode";
             addr = apply_output_remap(addr, mmode_regions_,
                                       MMODE_REMAP_START, MMODE_SRC_ID, ext);
+            ns = !addr_bit55(addr);
             break;
         case outbound_path::xvisor:
             path = "xvisor";
             addr = apply_output_remap(addr, xvisor_regions_,
                                       XVISOR_REMAP_START, OTHERS_SRC_ID, ext);
+            ns = true;
             break;
         case outbound_path::plain:
         default:
@@ -577,7 +587,10 @@ void smc_fabric::route_outbound(tlm::tlm_generic_payload& trans,
     // bypass (no_addr_remap=true): address and source_id pass through unchanged.
 
     // Refresh src_id from extension after any remap overwrote it.
-    if (ext) src_id = static_cast<uint8_t>(ext->source_id & 0xFu);
+    if (ext) {
+        src_id = static_cast<uint8_t>(ext->source_id & 0xFu);
+        ext->set_secure(!ns);
+    }
 
     if (!outbound_filter_allow(addr, src_id, ns, trans.is_write())) {
         SIM_LOG_DEBUG(this,
@@ -726,6 +739,7 @@ smc_fabric::local_decode(uint32_t a)
     if ((a >= PERIPH_MAIN_BASE && a < PERIPH_MAIN_END) ||
         (a >= PERIPH_EXT_BASE  && a < PERIPH_EXT_END)  ||
         (a >= PERIPH_I3C_BASE  && a < PERIPH_I3C_END)  ||
+        (a >= PWM_BASE         && a < PWM_END)         ||
         // VP-only AOU park — see AOU_PARK_BASE in the header.
         (a >= AOU_PARK_BASE    && a < AOU_PARK_END))
         return &to_periph;
