@@ -85,6 +85,11 @@ scratchpad_ram::scratchpad_ram(sc_core::sc_module_name name,
           "Preload-image format. 'hex' = one 64-bit big-endian ASCII word per "
           "line; 'bin' = raw little-endian binary; 'auto' picks 'bin' for "
           ".img/.bin filenames, otherwise 'hex'.")
+    , init_offset_p_(
+          "init_offset",
+          cfg.init_offset,
+          "Byte offset at which the preload image lands. A multiple of 8 below "
+          "size_bytes; non-zero only with init_file.")
     , access_delay_ns_p_(
           "access_delay_ns",
           cfg.access_delay_ns,
@@ -105,6 +110,7 @@ scratchpad_ram::scratchpad_ram(sc_core::sc_module_name name,
     cfg_.size_bytes       = size_bytes_p_.get_value();
     cfg_.init_file        = init_file_p_.get_value();
     cfg_.init_file_format = init_file_format_p_.get_value();
+    cfg_.init_offset      = init_offset_p_.get_value();
     cfg_.access_delay_ns  = access_delay_ns_p_.get_value();
     cfg_.ecc_enabled      = ecc_enabled_p_.get_value();
 
@@ -134,6 +140,15 @@ scratchpad_ram::scratchpad_ram(sc_core::sc_module_name name,
     }
     if (cfg_.access_delay_ns < 0.0) {
         SC_REPORT_FATAL(name, "scratchpad_ram access_delay_ns must be >= 0");
+    }
+    if (cfg_.init_offset != 0 && cfg_.init_file.empty()) {
+        SC_REPORT_FATAL(name, "scratchpad_ram init_offset is set without an init_file");
+    }
+    if ((cfg_.init_offset % scratchpad_ram_cfg::WORD_BYTES) != 0) {
+        SC_REPORT_FATAL(name, "scratchpad_ram init_offset must be a multiple of 8");
+    }
+    if (cfg_.init_offset >= cfg_.size_bytes) {
+        SC_REPORT_FATAL(name, "scratchpad_ram init_offset must lie inside the RAM");
     }
 
     // ----------------------------------------------------------------------
@@ -166,6 +181,7 @@ scratchpad_ram::scratchpad_ram(sc_core::sc_module_name name,
         "scratchpad_ram instantiated: size_bytes=" << cfg_.size_bytes
         << ", init_file=\"" << cfg_.init_file << "\""
         << ", init_file_format=" << resolve_format(cfg_.init_file_format, cfg_.init_file)
+        << ", init_offset=0x" << std::hex << cfg_.init_offset << std::dec
         << ", access_delay_ns=" << cfg_.access_delay_ns
         << ", ecc_enabled=" << (cfg_.ecc_enabled ? "true" : "false"));
 }
@@ -398,6 +414,7 @@ void scratchpad_ram::dump_state(std::ostream& os) const
        << "  init_file        = \"" << cfg_.init_file << "\"\n"
        << "  init_file_format = " << resolve_format(cfg_.init_file_format,
                                                     cfg_.init_file) << "\n"
+       << "  init_offset      = 0x" << std::hex << cfg_.init_offset << std::dec << "\n"
        << "  access_delay_ns  = " << cfg_.access_delay_ns << "\n"
        << "  ecc_enabled      = " << (cfg_.ecc_enabled ? "true" : "false")
        << "  (injected errors: " << ecc_errors_.size() << ")\n";
@@ -468,13 +485,22 @@ void scratchpad_ram::load_preload(std::vector<uint8_t>& data) const
                 ("scratchpad_ram: cannot open binary preload '" +
                  cfg_.init_file + "'").c_str());
         }
-        f.read(reinterpret_cast<char*>(data.data()),
-               static_cast<std::streamsize>(data.size()));
+        f.read(reinterpret_cast<char*>(data.data() + cfg_.init_offset),
+               static_cast<std::streamsize>(data.size() - cfg_.init_offset));
         const std::streamsize n = f.gcount();
         if (n <= 0) {
             SC_REPORT_FATAL(name(),
                 ("scratchpad_ram: preload '" + cfg_.init_file +
                  "' is empty or unreadable").c_str());
+        }
+        // As for hex, bytes past the end of the RAM are tolerated only if zero.
+        char c = 0;
+        while (f.get(c)) {
+            if (c != 0) {
+                SC_REPORT_FATAL(name(),
+                    ("scratchpad_ram: binary preload '" + cfg_.init_file +
+                     "' has non-zero data past the end of the RAM").c_str());
+            }
         }
         return;
     }
@@ -502,7 +528,8 @@ void scratchpad_ram::load_preload(std::vector<uint8_t>& data) const
         }
         if (!consumed) continue;
 
-        const uint64_t off = uint64_t(word_idx) * scratchpad_ram_cfg::WORD_BYTES;
+        const uint64_t off = cfg_.init_offset +
+                             uint64_t(word_idx) * scratchpad_ram_cfg::WORD_BYTES;
         if (off + scratchpad_ram_cfg::WORD_BYTES > data.size()) {
             // Tolerate a longer file iff the overflow tail is entirely zero
             // (hex generators often emit a full-size image with the unused

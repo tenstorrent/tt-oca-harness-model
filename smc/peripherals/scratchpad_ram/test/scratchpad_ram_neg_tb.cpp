@@ -113,6 +113,10 @@ struct presets {
         broker.set_preset_cci_value(base + ".ecc_enabled",
                                     cci::cci_value(e));
     }
+    void set_offset(uint64_t v) {
+        broker.set_preset_cci_value(base + ".init_offset",
+                                    cci::cci_value(uint64_t(v)));
+    }
 };
 
 // Run `body`; return true iff it raised any exception (typically
@@ -346,6 +350,120 @@ int sc_main(int, char**)
         EXPECT_EQ(uint32_t(0), r.dbg_read32(1));   // misaligned
         EXPECT_EQ(uint32_t(0), r.dbg_read32(0x10)); // OOB
         std::cout << "  [PASS] dbg_read32 happy / misaligned / OOB\n";
+    }
+
+    // -------------------------------------------------------------------
+    // init_offset
+    // -------------------------------------------------------------------
+    {
+        TempFile hex("offhex", ".hex");
+        hex.write_text("1111111111111111\n"
+                       "2222222222222222\n");
+        presets p{broker, "spm_off_hex"};
+        p.set_size(0x30);
+        p.set_file(hex.path);
+        p.set_format("hex");
+        p.set_offset(0x10);
+        smc::scratchpad_ram r("spm_off_hex");
+        EXPECT_EQ(uint64_t(0), r.dbg_read64(0x0));
+        EXPECT_EQ(uint64_t(0), r.dbg_read64(0x8));
+        EXPECT_EQ(uint64_t(0x1111111111111111ULL), r.dbg_read64(0x10));
+        EXPECT_EQ(uint64_t(0x2222222222222222ULL), r.dbg_read64(0x18));
+        EXPECT_EQ(uint64_t(0), r.dbg_read64(0x20));
+        std::cout << "  [PASS] hex preload lands at init_offset\n";
+    }
+    {
+        TempFile bin("offbin", ".img");
+        bin.write_binary({1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
+        presets p{broker, "spm_off_bin"};
+        p.set_size(0x20);
+        p.set_file(bin.path);
+        p.set_format("bin");
+        p.set_offset(0x8);
+        smc::scratchpad_ram r("spm_off_bin");
+        EXPECT_EQ(uint64_t(0), r.dbg_read64(0x0));
+        EXPECT_EQ(uint64_t(0x0807060504030201ULL), r.dbg_read64(0x8));
+        EXPECT_EQ(uint64_t(0x0A09ULL), r.dbg_read64(0x10));
+        std::cout << "  [PASS] bin preload lands at init_offset\n";
+    }
+    {
+        TempFile hex("offzero", ".hex");
+        hex.write_text("00000000000000AA\n");
+        presets p{broker, "spm_off_zero"};
+        p.set_size(0x10);
+        p.set_file(hex.path);
+        p.set_format("hex");
+        p.set_offset(0);
+        smc::scratchpad_ram r("spm_off_zero");
+        EXPECT_EQ(uint64_t(0xAA), r.dbg_read64(0));
+        EXPECT_EQ(uint64_t(0), r.dbg_read64(8));
+        std::cout << "  [PASS] init_offset 0 loads from the base\n";
+    }
+    {
+        TempFile hex("offhexnz", ".hex");
+        hex.write_text("0000000000000001\n"
+                       "0000000000000002\n");
+        presets p{broker, "spm_off_hex_over"};
+        p.set_size(0x10);
+        p.set_file(hex.path);
+        p.set_format("hex");
+        p.set_offset(0x8);
+        EXPECT_TRUE(expect_fatal([&]{ smc::scratchpad_ram r("spm_off_hex_over"); }));
+        std::cout << "  [PASS] hex past the end from init_offset -> SC_FATAL\n";
+    }
+    {
+        TempFile bin("offbinnz", ".img");
+        bin.write_binary(std::vector<uint8_t>(16, 0x5A));
+        presets p{broker, "spm_off_bin_over"};
+        p.set_size(0x10);
+        p.set_file(bin.path);
+        p.set_format("bin");
+        p.set_offset(0x8);
+        EXPECT_TRUE(expect_fatal([&]{ smc::scratchpad_ram r("spm_off_bin_over"); }));
+        std::cout << "  [PASS] bin past the end from init_offset -> SC_FATAL\n";
+    }
+    {
+        std::vector<uint8_t> bytes(16, 0);
+        bytes[0] = 0x77;
+        TempFile bin("offbinz", ".img");
+        bin.write_binary(bytes);
+        presets p{broker, "spm_off_bin_zero_tail"};
+        p.set_size(0x10);
+        p.set_file(bin.path);
+        p.set_format("bin");
+        p.set_offset(0x8);
+        smc::scratchpad_ram r("spm_off_bin_zero_tail");
+        EXPECT_EQ(uint64_t(0x77), r.dbg_read64(0x8));
+        std::cout << "  [PASS] bin zero tail past the end is tolerated\n";
+    }
+    {
+        TempFile hex("offoob", ".hex");
+        hex.write_text("0000000000000001\n");
+        presets p{broker, "spm_off_oob"};
+        p.set_size(0x10);
+        p.set_file(hex.path);
+        p.set_format("hex");
+        p.set_offset(0x10);
+        EXPECT_TRUE(expect_fatal([&]{ smc::scratchpad_ram r("spm_off_oob"); }));
+        std::cout << "  [PASS] init_offset >= size_bytes -> SC_FATAL\n";
+    }
+    {
+        TempFile hex("offmis", ".hex");
+        hex.write_text("0000000000000001\n");
+        presets p{broker, "spm_off_misaligned"};
+        p.set_size(0x20);
+        p.set_file(hex.path);
+        p.set_format("hex");
+        p.set_offset(0x4);
+        EXPECT_TRUE(expect_fatal([&]{ smc::scratchpad_ram r("spm_off_misaligned"); }));
+        std::cout << "  [PASS] init_offset % 8 != 0 -> SC_FATAL\n";
+    }
+    {
+        presets p{broker, "spm_off_no_file"};
+        p.set_size(0x20);
+        p.set_offset(0x8);
+        EXPECT_TRUE(expect_fatal([&]{ smc::scratchpad_ram r("spm_off_no_file"); }));
+        std::cout << "  [PASS] init_offset without init_file -> SC_FATAL\n";
     }
 
     // -------------------------------------------------------------------
