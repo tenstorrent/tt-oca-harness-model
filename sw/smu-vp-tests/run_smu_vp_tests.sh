@@ -84,6 +84,16 @@ for t in $TESTS; do
     # SMC from the boot ROM image that ini names, so smu-vp gets `none`.
     test_smc_ini="$SMC_INI"
     [ -f "$t/smc.ini" ] && test_smc_ini=smc.ini
+    # A sep.ini links to a shared SEP configuration. Resolve it, so that smu-vp runs from
+    # the configuration's own directory and its relative paths still hold.
+    test_sep_ini="$SEP_INI"
+    if [ -L "$t/sep.ini" ] || [ -e "$t/sep.ini" ]; then
+        if ! test_sep_ini=$(readlink -e "$t/sep.ini"); then
+            echo "RESULT: $t: FAIL (sep.ini names a missing configuration)"
+            fail=$((fail + 1)); failed_tests="$failed_tests $t"
+            continue
+        fi
+    fi
     if [ -n "$smc_elf" ]; then
         smc_arg=$(basename "$smc_elf")
     elif [ -f "$t/smc.ini" ]; then
@@ -99,7 +109,7 @@ for t in $TESTS; do
 
     log=$(mktemp -t smu_vp_test.XXXXXX)
     ( cd "$t" && "$VP" "$test_smc_ini" "$smc_arg" \
-        "$SEP_INI" "$(basename "$sep_elf")" "$SIM_TIME_MS" ) >"$log" 2>&1
+        "$test_sep_ini" "$(basename "$sep_elf")" "$SIM_TIME_MS" ) >"$log" 2>&1
 
     smc_pass=$(grep -c "PASS: .*SMC side" "$log")
     sep_pass=$(grep -c "PASS: .*SEP side" "$log")

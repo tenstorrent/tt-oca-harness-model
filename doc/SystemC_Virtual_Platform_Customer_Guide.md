@@ -251,6 +251,20 @@ lifecycle sees the SEP's. `smc-vp` takes `none` the same way:
 `smc-vp <ini> none [sim_time_ms]`. `sw/smu-vp-tests/smu-rom-boot-test` and
 `sw/smc-vp-tests/smc-rom-boot-test` are worked examples.
 
+### Test-only knobs
+
+Some platforms take settings that stand in for an agent the model does not have, so
+a test can reach a failure path. They are off by default and have no hardware
+counterpart. The SEP platform's are `och_sep_ss1.test.poke_on_status` (one bus write
+when a named status is posted) and `och_sep_ss1.test.warm_reset_on_status` (a SEP warm
+reset at a named status); `vp/platform/sep/README.md` lists their formats. The SMC
+platform's stand in for an OCCP host and for faults in the boot ROM's coordination with
+the SEP. `vp/platform/smu/docs/README.md` lists every knob `smu-vp` accepts.
+
+To run the SEP with a faithful inbound filter on `smu-vp`, use
+`vp/platform/smu/config/sep_smu_prod_config.ini` or `sep_smu_test_dev_config.ini` in
+place of `sep_smu_config.ini`; the latter forces the filter's bypass on.
+
 ### Key Files in This Repository (Accellera)
 
 | File / Directory   | Purpose                                                  |

@@ -86,6 +86,7 @@
  * | `size_bytes`      | `uint64_t`  | `0x10000`   | immutable  | Total RAM size (must be a non-zero multiple of 8). |
  * | `init_file`       | `std::string` | `""`      | immutable  | Optional preload image; empty = zero-fill. |
  * | `init_file_format`| `std::string` | `"auto"`  | immutable  | `"hex"`, `"bin"`, or `"auto"`. |
+ * | `init_offset`     | `uint64_t`  | `0`         | immutable  | Byte offset the preload image lands at; a multiple of 8 inside the RAM. |
  * | `access_delay_ns` | `double`    | `2.0`       | mutable    | TLM `b_transport` annotated delay (pipelined ~2-cycle read). |
  * | `ecc_enabled`     | `bool`      | `true`      | immutable  | Enables the SECDED error-injection / scrub behaviour. |
  *
@@ -125,8 +126,8 @@ namespace smc {
 /**
  * @brief Compile-time defaults and structural constants for the SMC Scratchpad RAM.
  *
- * `size_bytes`, `init_file`, `init_file_format`, `access_delay_ns`, and
- * `ecc_enabled` may be overridden via CCI presets; the values here are the
+ * `size_bytes`, `init_file`, `init_file_format`, `init_offset`,
+ * `access_delay_ns`, and `ecc_enabled` may be overridden via CCI presets; the values here are the
  * defaults used when no preset is supplied.
  */
 struct scratchpad_ram_cfg {
@@ -143,6 +144,10 @@ struct scratchpad_ram_cfg {
     ///   - `auto`: pick `bin` if the filename ends `.img` / `.bin`,
     ///             otherwise `hex`.
     std::string init_file_format = "auto";
+
+    /// Byte offset at which the preload image lands.  A multiple of 8, below
+    /// `size_bytes`, and only with an `init_file`.  The RAM below it stays zero.
+    uint64_t init_offset = 0;
 
     /// TLM `b_transport` annotated delay in nanoseconds.  The RTL scratchpad
     /// pipelines its read path (~2 cycles), so 2 ns at a 1 GHz fabric clock
@@ -233,6 +238,9 @@ protected:
 
     /// Preload-image format: "hex", "bin", or "auto".
     cci::cci_param<std::string, cci::CCI_IMMUTABLE_PARAM> init_file_format_p_;
+
+    /// Byte offset of the preload image.
+    cci::cci_param<uint64_t, cci::CCI_IMMUTABLE_PARAM> init_offset_p_;
 
     /// TLM `b_transport` annotated delay (ns).  Mutable.
     cci::cci_param<double> access_delay_ns_p_;

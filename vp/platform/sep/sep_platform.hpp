@@ -427,6 +427,18 @@ private:
     // Ordered comma-separated 32-bit deposits for retained pre-boot state.
     regmodel::Param<std::string> init_writes;
 
+    // Test-only knobs, each off when empty, each firing the first time a status word with
+    // the named firmware ID and value is posted to COLD_SCRATCH[1]:
+    //   test.poke_on_status       "<fw_id>:<value>,<addr>,<data>": one 32-bit bus write, issued
+    //                             as the CPU before the posting store completes;
+    //   test.warm_reset_on_status "<fw_id>:<value>": a SEP warm reset through the reset
+    //                             generation unit, as the SMC watchdog's rst_wdt_n causes;
+    //                             the cold scratch bank keeps its contents.
+    regmodel::Param<std::string> test_poke_on_status;
+    regmodel::Param<std::string> test_warm_reset_on_status;
+    sc_signal<bool, SC_MANY_WRITERS> test_warm_req_signal;
+    sc_signal<bool, SC_MANY_WRITERS> reset_req_signal;
+
     // Relays sep_smn_inbound_axi (external-facing, 64-bit) into the 32-bit
     // internal inbound chain at inbound_filter->data_socket.
     tlm_utils::simple_initiator_socket<och_sep_ss> smn_inbound_to_filter;
@@ -485,6 +497,26 @@ private:
     void update_crypto_alert();
     void start_of_simulation() override;
     void seed_inbound_window();
+
+    // Test-only status knobs (test.poke_on_status, test.warm_reset_on_status).
+    struct status_trigger {
+        bool     armed  = false;
+        uint8_t  fw_id  = 0;
+        uint16_t value  = 0;
+        bool matches(uint32_t word) const {
+            return armed && ((word >> 16) & 0xFFu) == fw_id && (word & 0xFFFFu) == value;
+        }
+    };
+    status_trigger poke_trigger_;
+    uint32_t       poke_addr_ = 0;
+    uint32_t       poke_data_ = 0;
+    status_trigger warm_reset_trigger_;
+    sc_event       test_warm_reset_ev_;
+    static status_trigger parse_status_trigger(const std::string& text, const std::string& knob);
+    void configure_status_knobs();
+    void on_status_posted(uint32_t word);
+    void test_warm_reset_thread();
+    void reset_req_method();
     void smn_inbound_b_transport(tlm::tlm_generic_payload& trans, sc_core::sc_time& delay);
     unsigned int smn_inbound_transport_dbg(tlm::tlm_generic_payload& trans);
     void smn_outbound_b_transport(tlm::tlm_generic_payload& trans, sc_core::sc_time& delay);

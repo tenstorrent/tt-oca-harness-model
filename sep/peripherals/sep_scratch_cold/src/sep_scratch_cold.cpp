@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 #include "sep_scratch_cold.h"
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 
@@ -17,6 +19,7 @@ sep_scratch_cold_ip::sep_scratch_cold_ip(sc_module_name n)
     , cold_rst_ni("cold_rst_ni")
     , sim_out_enable("sim_out.enable", true)
     , sep_status_enable("sep_status.enable", true)
+    , sep_status_bl1_names("sep_status.bl1_names", std::string())
     , verbosity("verbosity", REG_DEFAULT_VERBOSITY)
 {
     logger.setMaxVerbosity(verbosity.get_param_value());
@@ -73,10 +76,14 @@ sep_scratch_cold_ip::sep_scratch_cold_ip(sc_module_name n)
             REG_WARN(0, logger) << "Could not open status names header: " << SEP_SCRATCH_COLD_STATUS_VALUES_PATH << std::endl;
         }
     }
+    if (!sep_status_bl1_names.get_param_value().empty())
+        load_bl1_names(sep_status_bl1_names.get_param_value());
     memory.register_post_write_callback(
         [this]() -> bool {
-            DT val = memory.memory_block[SCRATCH[1].offset];
-            status_decoder_.on_word(static_cast<uint32_t>(val & 0xFFFFFFFFU));
+            const uint32_t word = static_cast<uint32_t>(memory.memory_block[SCRATCH[1].offset] & 0xFFFFFFFFU);
+            status_decoder_.on_word(word);
+            if (status_listener_)
+                status_listener_(word);
             return true;
         },
         SCRATCH[1].offset);
@@ -130,6 +137,26 @@ sep_scratch_cold_ip::sep_scratch_cold_ip(sc_module_name n)
             return true;
         },
         SCRATCH[6].offset);
+}
+
+void sep_scratch_cold_ip::load_bl1_names(const std::string& path)
+{
+    std::string resolved = path;
+    if (const char* ini_dir = std::getenv("SEP_VP_INI_DIR")) {
+        const std::filesystem::path p(path);
+        if (p.is_relative())
+            resolved = (std::filesystem::path(ini_dir) / p).lexically_normal().string();
+    }
+    std::ifstream in(resolved);
+    if (!in) {
+        REG_WARN(0, logger) << "sep_status.bl1_names: cannot open '" << resolved
+                            << "'; firmware ID 0x02 keeps the shared names" << std::endl;
+        return;
+    }
+    constexpr uint8_t BL1_FW_ID = 0x02;
+    status_decoder_.set_names_for(BL1_FW_ID, sep_status_report::StatusDecoder::parse_tsv(in));
+    REG_INFO(1, logger) << "Loaded " << status_decoder_.name_count_for(BL1_FW_ID)
+                        << " firmware ID 0x02 status names from " << resolved << std::endl;
 }
 
 void sep_scratch_cold_ip::cold_reset_handler()

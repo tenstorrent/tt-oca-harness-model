@@ -119,6 +119,10 @@ Sizing knobs are immutable. Quantum and AMO detect are mutable.
 |`local_base_default` |`0xC0000000` |Strap / debug
 |`wdt_stage2_tick_ns` |100.0 |0 disables auto-tick
 |`clk_smc_period_ns` |1.25 |SMC clock period; times the reset pulse counts
+|`inject_manifest_offset` |0 (off) |Test only, standing in for an OCCP host's `AuthenticateImage`: on the first write that leaves SCRATCH[9] with SRAM_INIT and BUFFER_READY set, write SCRATCH[8] = the value (the manifest's offset in SMC SRAM) and set MANIFEST_READY
+|`inject_park_with_manifest` |false |Test only: with `inject_manifest_offset`, also write the park request `0x50524B31` to SCRATCH[3], so the ROM parks hart 0 as after `AuthenticateImage`. Fatal without `inject_manifest_offset`
+|`drop_park_request` |false |Test only: discard bus writes to SCRATCH[3], so hart 0 never sees a park request (the forced-park path)
+|`inject_smc_zone` |empty (off) |Test only: `"<start>,<size>"` stored in SCRATCH[13]/[14] in place of what the ROM writes there, for zone negatives. A malformed value is fatal
 |===
 
 A legacy `config` struct remains for construction; broker presets

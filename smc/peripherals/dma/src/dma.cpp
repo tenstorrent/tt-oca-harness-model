@@ -44,6 +44,11 @@ dma::dma(sc_core::sc_module_name name, dma_cfg cfg)
                  cfg.base_addr,
                  "Absolute DMA base address.  Transactions in [base_addr, base_addr + WINDOW_SIZE) "
                  "are decoded relative to base_addr; offset-only accesses also accepted for standalone benches.")
+           , hold_busy_p_(
+                 "hold_busy",
+                 cfg.hold_busy,
+                 "Test only: every STATUS_n reads busy, standing in for a data accelerator that "
+                 "does not go idle. Transfers are unaffected.")
            , reg_socket("reg_socket")
            , mst_socket("mst_socket")
            , cfg_(cfg)
@@ -53,6 +58,7 @@ dma::dma(sc_core::sc_module_name name, dma_cfg cfg)
            cfg_.transfer_delay_ns = transfer_delay_ns_p_.get_value();
            cfg_.max_burst_bytes = max_burst_bytes_p_.get_value();
            cfg_.base_addr       = base_addr_p_.get_value();
+           cfg_.hold_busy       = hold_busy_p_.get_value();
 
            num_channels_p_.add_metadata("valid_range", cci::cci_value(std::string("1..16")));
            access_delay_ns_p_.add_metadata("unit",      cci::cci_value(std::string("nanoseconds")));
@@ -228,7 +234,7 @@ bool dma::reg_read(uint64_t off, uint32_t& data)
 
     unsigned channel = 0;
     if (is_status_offset(off, channel)) {
-        data = channels_[channel].busy ? STATUS_BUSY_MASK : 0;
+        data = (channels_[channel].busy || cfg_.hold_busy) ? STATUS_BUSY_MASK : 0;
         return true;
     }
     if (is_next_id_offset(off, channel)) {

@@ -17,8 +17,9 @@
 //   type  -> INFO (0x01) / WARN (0x08) / ERROR (0x0f) / INFO_EXT (0x81); other -> "T0x%02x"
 //            (DEBUG 0x80 never reaches this path; firmware skips the ring for DEBUG)
 //   fw_id -> BL0 (1) / BL1 (2); other -> "ID%u"
-//   name  -> looked up in a value->name map loaded at run time from a TSV; a miss
-//            renders "SEP_MSG_UNKNOWN" (the code is never dropped)
+//   name  -> looked up in the firmware ID's own value->name map when one is installed,
+//            otherwise in the shared map loaded at run time from a TSV; a miss renders
+//            "SEP_MSG_UNKNOWN" (the code is never dropped)
 //
 // The names map is loaded from the firmware's canonical meta/status/status_values.tsv
 // at run time — there is NO compiled name table. Kept free of SystemC/regmodel so the
@@ -59,6 +60,14 @@ class StatusDecoder {
     void set_names(NameMap names) { names_ = std::move(names); }
     std::size_t name_count() const { return names_.size(); }
 
+    // Install a table for one firmware ID. Its values are looked up only there, so a value the
+    // table lacks renders SEP_MSG_UNKNOWN even when the shared map names it.
+    void set_names_for(uint8_t fw_id, NameMap names) { fw_names_[fw_id] = std::move(names); }
+    std::size_t name_count_for(uint8_t fw_id) const {
+        const auto it = fw_names_.find(fw_id);
+        return it != fw_names_.end() ? it->second.size() : 0;
+    }
+
     // Decode one packed 32-bit status word into a line and emit it.
     void on_word(uint32_t word) {
         if (!enabled_) {
@@ -73,7 +82,7 @@ class StatusDecoder {
                       stage_label(fw_id).c_str(),
                       type_label(type).c_str(),
                       static_cast<unsigned>(value),
-                      name_for(value).c_str());
+                      name_for(fw_id, value).c_str());
         emit_line(buf);
     }
 
@@ -176,9 +185,11 @@ class StatusDecoder {
         }
     }
 
-    std::string name_for(uint16_t value) const {
-        const auto it = names_.find(value);
-        return it != names_.end() ? it->second : std::string("SEP_MSG_UNKNOWN");
+    std::string name_for(uint8_t fw_id, uint16_t value) const {
+        const auto table = fw_names_.find(fw_id);
+        const NameMap& names = table != fw_names_.end() ? table->second : names_;
+        const auto it = names.find(value);
+        return it != names.end() ? it->second : std::string("SEP_MSG_UNKNOWN");
     }
 
     void emit_line(const std::string& s) {
@@ -216,6 +227,7 @@ class StatusDecoder {
 
     EmitFn emit_;
     NameMap names_;
+    std::unordered_map<uint8_t, NameMap> fw_names_;
     bool enabled_ = true;
 };
 
