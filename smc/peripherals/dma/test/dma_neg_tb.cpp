@@ -162,6 +162,15 @@ int sc_main(int, char**)
     p1.sock.bind(dut1.reg_socket);
     dut1.mst_socket.bind(mem1.sock);
 
+    // hold_busy instance: every STATUS register reads busy.
+    smc::dma_cfg busy_cfg{16, 1.0, 0.0, 8};
+    busy_cfg.hold_busy = true;
+    smc::dma busy_dut("busy_dut", busy_cfg);
+    probe pb("pb");
+    error_memory memb("memb");
+    pb.sock.bind(busy_dut.reg_socket);
+    busy_dut.mst_socket.bind(memb.sock);
+
     uint32_t data = 0;
 
     // TLM error: null data pointer.
@@ -298,6 +307,17 @@ int sc_main(int, char**)
     EXPECT_EQ(p.raw(tlm::TLM_READ_COMMAND, dma_cfg::status_offset(1), 4, &value),
               tlm::TLM_OK_RESPONSE);
     EXPECT_EQ(value, 0u);
+
+    // hold_busy: STATUS_n reads busy on every channel; the default instance does not.
+    for (unsigned ch : {0u, 7u, 15u}) {
+        uint32_t st = 0;
+        EXPECT_EQ(pb.raw(tlm::TLM_READ_COMMAND, dma_cfg::status_offset(ch), 4, &st),
+                  tlm::TLM_OK_RESPONSE);
+        EXPECT_EQ(st, 1u);
+        EXPECT_EQ(p.raw(tlm::TLM_READ_COMMAND, dma_cfg::status_offset(ch), 4, &st),
+                  tlm::TLM_OK_RESPONSE);
+        EXPECT_EQ(st, 0u);
+    }
 
     if (g_failures == 0) {
         std::cout << "\nALL TESTS PASSED\n";
