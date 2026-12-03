@@ -117,6 +117,23 @@ public:
 
         /// SMC clock period (ns); times the CORE_RESET_PULSE_COUNT cycle counts.
         double      clk_smc_period_ns = 1.25;
+
+        // Test-only knobs on the coordination scratch registers. Each stands
+        // in for an agent the platform does not model; all are off by default.
+
+        /// Stand-in for an OCCP host's AuthenticateImage. On the first write
+        /// that leaves SCRATCH[9] with SRAM_INIT and BUFFER_READY set, write
+        /// SCRATCH[8] = this value (the manifest's offset in SMC SRAM) and set
+        /// MANIFEST_READY. 0 is off.
+        uint32_t    inject_manifest_offset = 0;
+        /// With inject_manifest_offset, also write the park request to
+        /// SCRATCH[3], so the ROM parks hart 0 as it does after AuthenticateImage.
+        bool        inject_park_with_manifest = false;
+        /// Discard bus writes to SCRATCH[3], so hart 0 never sees a park request.
+        bool        drop_park_request = false;
+        /// "<start_offset>,<size>": store these in SCRATCH[13] and SCRATCH[14]
+        /// in place of whatever is written there. Empty is off.
+        std::string inject_smc_zone{};
     };
 
     // -- TLM / signal ports --------------------------------------------------
@@ -177,6 +194,10 @@ public:
     bool dbg_wdt_second_timeout() const { return wdt_second_timeout_; }
     uint32_t dbg_wdt_stage2_count(unsigned core) const;
 
+    /// Parse an inject_smc_zone value, "<start>,<size>" with each field a
+    /// 32-bit number in C notation. Returns false on anything else.
+    static bool parse_smc_zone(const std::string& text, uint32_t& start, uint32_t& size);
+
     /// Invoke the Whisper MEM_CALLBACKS body (unit tests / debug).
     bool debug_mem_read (uint64_t addr, unsigned size, uint64_t& data);
     bool debug_mem_write(uint64_t addr, unsigned size, uint64_t  data);
@@ -203,6 +224,10 @@ private:
     cci::cci_param<double, cci::CCI_IMMUTABLE_PARAM>   wdt_stage2_tick_ns_p_;
     cci::cci_param<bool>                               vconsole_enable_p_;
     cci::cci_param<double, cci::CCI_IMMUTABLE_PARAM>   clk_smc_period_ns_p_;
+    cci::cci_param<uint32_t, cci::CCI_IMMUTABLE_PARAM>    inject_manifest_offset_p_;
+    cci::cci_param<bool, cci::CCI_IMMUTABLE_PARAM>        inject_park_with_manifest_p_;
+    cci::cci_param<bool, cci::CCI_IMMUTABLE_PARAM>        drop_park_request_p_;
+    cci::cci_param<std::string, cci::CCI_IMMUTABLE_PARAM> inject_smc_zone_p_;
 
     // -- Processes -----------------------------------------------------------
     void hart_thread(unsigned i);       // SC_THREAD: step loop
@@ -312,6 +337,13 @@ private:
         uint32_t disable_sram_autoinit  = 0;
         uint32_t mem_repair_status      = 0;
     } regs_;
+
+    // Test-knob state.
+    void apply_scratch_knobs(unsigned idx);
+    bool     manifest_injected_ = false;
+    bool     zone_inject_       = false;
+    uint32_t zone_start_        = 0;
+    uint32_t zone_size_         = 0;
 
     // Stage-2 WDT countdown (one counter per hart, max 4).
     std::array<uint32_t, 4> wdt_stage2_count_{};
