@@ -42,7 +42,9 @@ snapshot, each line prefixed `[SEP_STATUS] - `), so a log reader can
 tell the two streams apart. When `sep_status.bl1_names` names a table,
 status words from firmware ID `0x02` (BL1) are named from that table
 only; a value it lacks prints `0x%04x SEP_MSG_UNKNOWN`. Other firmware
-IDs keep the vendored names. Magic writes to SCRATCH[0], [4], and [6]
+IDs keep the vendored names. A platform can also register a status
+listener (`set_status_listener`): it receives each word a bus write
+stores in SCRATCH[1], whether or not the printer is enabled. Magic writes to SCRATCH[0], [4], and [6]
 ack into [1], [5], and [7] so firmware that polls CocoTB does not hang
 on a standalone VP. The terminal verdict codes the boot ROM and BL1
 write to SCRATCH[0] (`0xACAFACA1` pass, `0xDEADBEEF` fail) print

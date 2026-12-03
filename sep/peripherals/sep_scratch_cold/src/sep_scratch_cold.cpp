@@ -80,8 +80,10 @@ sep_scratch_cold_ip::sep_scratch_cold_ip(sc_module_name n)
         load_bl1_names(sep_status_bl1_names.get_param_value());
     memory.register_post_write_callback(
         [this]() -> bool {
-            DT val = memory.memory_block[SCRATCH[1].offset];
-            status_decoder_.on_word(static_cast<uint32_t>(val & 0xFFFFFFFFU));
+            const uint32_t word = static_cast<uint32_t>(memory.memory_block[SCRATCH[1].offset] & 0xFFFFFFFFU);
+            status_decoder_.on_word(word);
+            if (status_listener_)
+                status_listener_(word);
             return true;
         },
         SCRATCH[1].offset);

@@ -1343,6 +1343,43 @@ struct sep_scratch_cold_testbench : sc_core::sc_module
     }
 
     // =========================================================================
+    // FUNC-SCRATCH-018: Status listener sees every SCRATCH[1] write
+    // =========================================================================
+    void test_status_listener()
+    {
+        const std::string TEST = "FUNC-SCRATCH-018: Status listener";
+        report_test_start(TEST);
+        bool ok = true;
+        std::string reason;
+
+        std::vector<uint32_t> seen;
+        quiet.set_status_listener([&](uint32_t word) { seen.push_back(word); });
+        auto quiet_write = [&](unsigned idx, uint32_t value) {
+            note_transport(simtlm::write_word<uint32_t>(quiet_socket, idx * 8u, value),
+                           "quiet write", idx * 8u);
+        };
+        quiet_write(1, 0x01020011u);
+        quiet_write(2, 0x00004100u);
+        quiet_write(0, 0x12345678u);  // acks into SCRATCH[1] without a bus write
+        quiet_write(1, 0x0F020022u);
+        quiet.set_status_listener(nullptr);
+        quiet_write(1, 0x01020033u);
+
+        const std::vector<uint32_t> want{0x01020011u, 0x0F020022u};
+        if (seen != want) {
+            std::ostringstream oss;
+            oss << "listener saw " << seen.size() << " word(s):";
+            for (uint32_t w : seen) oss << " 0x" << std::hex << w;
+            ok = false; reason = oss.str();
+        }
+
+        if (ok)
+            report_test_pass(TEST);
+        else
+            report_test_fail(TEST, reason);
+    }
+
+    // =========================================================================
     // SC_THREAD entry point
     // =========================================================================
     void run_tests()
@@ -1373,6 +1410,7 @@ struct sep_scratch_cold_testbench : sc_core::sc_module
         test_malformed_payloads();
         test_status_decoder_per_fw_id();
         test_bl1_names_param();
+        test_status_listener();
 
         std::cout << "\n=== Summary: " << m_tests_passed << "/" << m_tests_run
                   << " passed";
