@@ -128,6 +128,25 @@ The shipped `config/smc_smu_vp.ini` widens `smu_xbar.sep_region_size` to
 `0x4000_0000` (so SMC CPU accesses to the global apertures route into the
 fabric instead of the cluster's stubbed data socket).
 
+### PROD and TEST_DEV configurations
+
+`config/sep_smu_config.ini` forces `och_sep_ss1.sep_debug` on, so the SEP inbound filter is
+bypassed whatever the lifecycle. Two configurations include it and drop that override, so
+the bypass follows the sensed fuse lifecycle as it does on silicon:
+
+| SEP ini | Fuse image | Inbound filter from the SMC |
+|---|---|---|
+| `config/sep_smu_prod_config.ini` | `config/sep_efuse_prod.preload` (LC_STATE `0xE1`) | Blocks until firmware programs it |
+| `config/sep_smu_test_dev_config.ini` | `config/sep_efuse_test_dev.preload` (LC_STATE `0xF0`) | Bypassed (feat_ctrl `sep_debug`) |
+
+The preloads are generated from the tt-oca-harness RTL eFuse TOMLs, so both platforms boot
+the same fuse contents. Each preload's header names its source TOML, the harness commit and
+the generator. `sw/smu-vp-tests/smu-prod-lifecycle-test` and `smu-test-dev-lifecycle-test`
+run on them; a test selects a SEP ini with a `sep.ini` link, which the runner resolves.
+
+A store the filter refuses aborts the run: Whisper asserts when an SMC store gets an error
+response, while a refused load returns 0 with a `memRead failed` line.
+
 ### SMC scratchpad caveat
 
 The SMC fabric's coarse FRONT_SPM decode starts at `0xC004_0000`, but the
