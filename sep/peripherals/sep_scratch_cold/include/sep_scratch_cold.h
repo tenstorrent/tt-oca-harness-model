@@ -7,6 +7,7 @@
 #include "reg_param.h"
 #include "reg_logger.h"
 #include <cstdint>
+#include <string>
 
 #ifndef REG_DEFAULT_VERBOSITY
 #define REG_DEFAULT_VERBOSITY 2
@@ -28,11 +29,15 @@ public:
     // CCI parameters — controllable via accellera_config.ini
     regmodel::Param<bool> sim_out_enable;
     regmodel::Param<bool> sep_status_enable;
+    /// Name table for firmware ID 0x02 status words (TSV rows or C #defines). Empty keeps the
+    /// shared table for every ID. A relative path is relative to the .ini that set it.
+    regmodel::Param<std::string> sep_status_bl1_names;
     regmodel::Param<int>  verbosity;
     RegLogger             logger;
 
 private:
     void cold_reset_handler();
+    void load_bl1_names(const std::string& path);
 
     virt_console::VirtConsoleDecoder vconsole_decoder_;
     sep_status_report::StatusDecoder     status_decoder_;

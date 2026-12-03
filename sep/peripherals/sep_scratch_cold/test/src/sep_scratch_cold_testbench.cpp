@@ -31,6 +31,8 @@
 #include <tlm_utils/simple_initiator_socket.h>
 
 #include <cassert>
+#include <cstdlib>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -53,10 +55,18 @@ struct sep_scratch_cold_testbench : sc_core::sc_module
     sep_scratch_cold_ip dut;
     /// Second instance whose decoder CCI presets are false (COLD-004).
     sep_scratch_cold_ip quiet;
+    /// Instances whose `sep_status.bl1_names` preset names the fixture by a relative path, and an
+    /// absolute path to a missing file.
+    sep_scratch_cold_ip bl1;
+    sep_scratch_cold_ip bl1_missing;
     tlm_utils::simple_initiator_socket<sep_scratch_cold_testbench, 32> initiator_socket;
     tlm_utils::simple_initiator_socket<sep_scratch_cold_testbench, 32> quiet_socket;
+    tlm_utils::simple_initiator_socket<sep_scratch_cold_testbench, 32> bl1_socket;
+    tlm_utils::simple_initiator_socket<sep_scratch_cold_testbench, 32> bl1_missing_socket;
     sc_core::sc_signal<bool> cold_rst_n{"cold_rst_n"};
     sc_core::sc_signal<bool> quiet_rst_n{"quiet_rst_n"};
+    sc_core::sc_signal<bool> bl1_rst_n{"bl1_rst_n"};
+    sc_core::sc_signal<bool> bl1_missing_rst_n{"bl1_missing_rst_n"};
     RegLogger logger;
 
     int m_tests_run    = 0;
@@ -67,8 +77,12 @@ struct sep_scratch_cold_testbench : sc_core::sc_module
         : sc_module(n)
         , dut("dut")
         , quiet("quiet")
+        , bl1("bl1")
+        , bl1_missing("bl1_missing")
         , initiator_socket("initiator_socket")
         , quiet_socket("quiet_socket")
+        , bl1_socket("bl1_socket")
+        , bl1_missing_socket("bl1_missing_socket")
     {
         initiator_socket.bind(dut.target_socket);
         dut.cold_rst_ni(cold_rst_n);
@@ -76,6 +90,12 @@ struct sep_scratch_cold_testbench : sc_core::sc_module
         quiet_socket.bind(quiet.target_socket);
         quiet.cold_rst_ni(quiet_rst_n);
         quiet_rst_n.write(true);
+        bl1_socket.bind(bl1.target_socket);
+        bl1.cold_rst_ni(bl1_rst_n);
+        bl1_rst_n.write(true);
+        bl1_missing_socket.bind(bl1_missing.target_socket);
+        bl1_missing.cold_rst_ni(bl1_missing_rst_n);
+        bl1_missing_rst_n.write(true);
         logger.setMaxVerbosity(dut.verbosity.get_param_value());
         logger.setLogFormat("[%TIME%] [%LEVEL% %VERBOSITY%] [%MODULE%::%FUNCTION%] - %MESSAGE%");
         logger.setFunctionTrace(false);
@@ -1226,6 +1246,103 @@ struct sep_scratch_cold_testbench : sc_core::sc_module
     }
 
     // =========================================================================
+    // FUNC-SCRATCH-016: Per-firmware-ID name tables in StatusDecoder
+    // =========================================================================
+    void test_status_decoder_per_fw_id()
+    {
+        const std::string TEST = "FUNC-SCRATCH-016: StatusDecoder per-firmware-ID names";
+        report_test_start(TEST);
+        bool ok = true;
+        std::string reason;
+        std::vector<std::string> lines;
+        sep_status_report::StatusDecoder dec([&](const std::string& s) { lines.push_back(s); });
+        dec.set_names({{0x0001, "SEP_MSG_LIFECYCLE_INVALID"}, {0x0003, "SEP_MSG_SPI_TLV_INVALID"}});
+
+        auto decode = [&](uint8_t fw_id, uint16_t value) {
+            lines.clear();
+            dec.on_word((0x01u << 24) | (static_cast<uint32_t>(fw_id) << 16) | value);
+            return lines.empty() ? std::string() : lines[0];
+        };
+        auto expect = [&](const std::string& line, const std::string& want, const char* what) {
+            if (line.find(want) == std::string::npos) {
+                ok = false;
+                reason += std::string(what) + ": got \"" + line + "\"; ";
+            }
+        };
+
+        expect(decode(2, 0x0001), "0x0001 SEP_MSG_LIFECYCLE_INVALID", "fw 2 without a table");
+        if (dec.name_count_for(2) != 0) {
+            ok = false; reason += "name_count_for(2) != 0 before a table is set; ";
+        }
+
+        dec.set_names_for(2, {{0x0001, "FIXTURE_BL1_OVERRIDES_ROM"}, {0x0100, "FIXTURE_BL1_STARTED"}});
+        if (dec.name_count_for(2) != 2) {
+            ok = false; reason += "name_count_for(2) != 2; ";
+        }
+        expect(decode(2, 0x0001), "BL1 INFO     0x0001 FIXTURE_BL1_OVERRIDES_ROM", "fw 2 table hit");
+        expect(decode(2, 0x0100), "0x0100 FIXTURE_BL1_STARTED", "fw 2 second entry");
+        expect(decode(2, 0x0003), "0x0003 SEP_MSG_UNKNOWN", "fw 2 miss");
+        expect(decode(1, 0x0001), "BL0 INFO     0x0001 SEP_MSG_LIFECYCLE_INVALID", "fw 1 unchanged");
+        expect(decode(3, 0x0003), "ID3 INFO     0x0003 SEP_MSG_SPI_TLV_INVALID", "fw 3 unchanged");
+
+        if (ok)
+            report_test_pass(TEST);
+        else
+            report_test_fail(TEST, reason);
+    }
+
+    // =========================================================================
+    // FUNC-SCRATCH-017: sep_status.bl1_names loads the firmware ID 0x02 table
+    // =========================================================================
+    std::string status_line(tlm_utils::simple_initiator_socket<sep_scratch_cold_testbench, 32>& socket,
+                            uint32_t word)
+    {
+        cout_capture cap;
+        note_transport(simtlm::write_word<uint32_t>(socket, 1u * 8u, word), "status write", 8u);
+        return cap.release();
+    }
+
+    void test_bl1_names_param()
+    {
+        const std::string TEST = "FUNC-SCRATCH-017: sep_status.bl1_names";
+        report_test_start(TEST);
+        bool ok = true;
+        std::string reason;
+        auto expect = [&](const std::string& out, const std::string& want, const char* what) {
+            if (out.find(want) == std::string::npos) {
+                ok = false;
+                reason += std::string(what) + ": got \"" + out + "\"; ";
+            }
+        };
+        constexpr uint32_t INFO = 0x01u << 24;
+        constexpr uint32_t FW1  = 0x01u << 16;
+        constexpr uint32_t FW2  = 0x02u << 16;
+
+        if (!dut.sep_status_bl1_names.get_param_value().empty()) {
+            ok = false; reason += "default sep_status.bl1_names is not empty; ";
+        }
+        expect(status_line(initiator_socket, INFO | FW2 | 0x0001u),
+               "0x0001 SEP_MSG_LIFECYCLE_INVALID", "default instance, fw 2");
+
+        expect(status_line(bl1_socket, INFO | FW2 | 0x0001u),
+               "0x0001 FIXTURE_BL1_OVERRIDES_ROM", "fixture, fw 2 hit");
+        expect(status_line(bl1_socket, INFO | FW2 | 0x0100u),
+               "0x0100 FIXTURE_BL1_STARTED", "fixture, fw 2 second entry");
+        expect(status_line(bl1_socket, INFO | FW2 | 0x0003u),
+               "0x0003 SEP_MSG_UNKNOWN", "fixture, fw 2 miss");
+        expect(status_line(bl1_socket, INFO | FW1 | 0x0001u),
+               "0x0001 SEP_MSG_LIFECYCLE_INVALID", "fixture, fw 1 unchanged");
+
+        expect(status_line(bl1_missing_socket, INFO | FW2 | 0x0001u),
+               "0x0001 SEP_MSG_LIFECYCLE_INVALID", "missing file keeps the shared table");
+
+        if (ok)
+            report_test_pass(TEST);
+        else
+            report_test_fail(TEST, reason);
+    }
+
+    // =========================================================================
     // SC_THREAD entry point
     // =========================================================================
     void run_tests()
@@ -1254,6 +1371,8 @@ struct sep_scratch_cold_testbench : sc_core::sc_module
         test_status_decoder_unit();
         test_virt_console_unit();
         test_malformed_payloads();
+        test_status_decoder_per_fw_id();
+        test_bl1_names_param();
 
         std::cout << "\n=== Summary: " << m_tests_passed << "/" << m_tests_run
                   << " passed";
@@ -1277,6 +1396,14 @@ int sc_main(int argc, char* argv[])
                                 cci::cci_value(false));
     broker.set_preset_cci_value("testbench.quiet.sep_status.enable",
                                 cci::cci_value(false));
+    // `bl1` names the fixture relative to SEP_VP_INI_DIR, as an .ini beside it would.
+    const std::filesystem::path bl1_names(SEP_SCRATCH_COLD_TEST_BL1_NAMES_PATH);
+    setenv("SEP_VP_INI_DIR", bl1_names.parent_path().c_str(), 1);
+    broker.set_preset_cci_value("testbench.bl1.sep_status.bl1_names",
+                                cci::cci_value(bl1_names.filename().string()));
+    broker.set_preset_cci_value("testbench.bl1_missing.sep_status.bl1_names",
+                                cci::cci_value(std::string(SEP_SCRATCH_COLD_TEST_BL1_NAMES_PATH) +
+                                               ".absent"));
     sep_scratch_cold_testbench testbench("testbench");
     sc_core::sc_start();
 #ifdef __COVERAGE__

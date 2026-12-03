@@ -39,7 +39,10 @@ SCRATCH[2] feeds `VirtConsoleDecoder` (opcode/payload protocol,
 line-buffered stdout, each line prefixed `[SIM_OUT] - `). SCRATCH[1]
 feeds `StatusDecoder` (names from the vendored `status_values.h`
 snapshot, each line prefixed `[SEP_STATUS] - `), so a log reader can
-tell the two streams apart. Magic writes to SCRATCH[0], [4], and [6]
+tell the two streams apart. When `sep_status.bl1_names` names a table,
+status words from firmware ID `0x02` (BL1) are named from that table
+only; a value it lacks prints `0x%04x SEP_MSG_UNKNOWN`. Other firmware
+IDs keep the vendored names. Magic writes to SCRATCH[0], [4], and [6]
 ack into [1], [5], and [7] so firmware that polls CocoTB does not hang
 on a standalone VP. The terminal verdict codes the boot ROM and BL1
 write to SCRATCH[0] (`0xACAFACA1` pass, `0xDEADBEEF` fail) print
@@ -60,6 +63,7 @@ values print nothing.
 |Parameter |Default |Use
 |`sim_out.enable` |true |Virtual console
 |`sep_status.enable` |true |Status printer
+|`sep_status.bl1_names` |empty |Name table for firmware ID `0x02` status words, as TSV rows or C `#define`s. A relative path is relative to `SEP_VP_INI_DIR` (the `.ini` that set it). An unreadable file logs a warning and leaves the vendored names in use.
 |`verbosity` |2 (Release: 1) |regmodel log level
 |===
 

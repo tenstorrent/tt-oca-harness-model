@@ -192,6 +192,9 @@ if(BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/test/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../common/include
   )
+  target_compile_definitions(sep_scratch_cold_testbench PRIVATE
+    SEP_SCRATCH_COLD_TEST_BL1_NAMES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/bl1_status_names.h"
+  )
 
   enable_testing()
   add_test(NAME sep_scratch_cold_testbench COMMAND sep_scratch_cold_testbench)

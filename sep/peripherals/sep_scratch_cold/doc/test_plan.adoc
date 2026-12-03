@@ -52,6 +52,8 @@ Source: `test/src/sep_scratch_cold_testbench.cpp`.
 |010 |Virt console |Decoder opcode paths |Positive
 |011 |Status decoder |Type / stage labels |Positive
 |015 |Terminal verdict |Pass / fail codes on [0] print the `[VP]` verdict; other values print nothing |Positive
+|016 |Per-firmware-ID names |A firmware ID's table replaces the shared names for that ID only; a miss prints `SEP_MSG_UNKNOWN` |Positive
+|017 |`sep_status.bl1_names` |Default is empty; a fixture path (relative to `SEP_VP_INI_DIR`) names firmware ID `0x02` words; an unreadable path keeps the shared names |Positive / negative
 |===
 
 ====== Platform firmware tests
