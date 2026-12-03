@@ -342,6 +342,8 @@ vp/platform/sep/config/accellera_config_no_spipreload.ini
 # Derived the same way, plus a spiBackdoorFile line naming the test's own fixture, by
 # sep-spi-dma-test and sep-spi-mux-test.
 vp/platform/sep/config/accellera_config_spi_*_test.ini
+# Derived the same way, plus the status-knob settings, by sep-test-knobs-test.
+vp/platform/sep/config/accellera_config_test_knobs.ini
 # Derived the same way, for the sep_efuse_fw_* tests that run on an erased fuse array.
 vp/platform/sep/config/accellera_config_efuse_blank.ini
 vp/platform/sep/config/efuse_vp_blank.ini

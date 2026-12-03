@@ -209,6 +209,10 @@ och_sep_ss::och_sep_ss(sc_module_name name, BasicOptions& opt_in)
     , smcSramBackdoorFile("smcSramBackdoorFile", "")
     , smcSramBackdoorOffset("smcSramBackdoorOffset", 0x2000u)
     , init_writes("init_writes", "")
+    , test_poke_on_status("test.poke_on_status", "")
+    , test_warm_reset_on_status("test.warm_reset_on_status", "")
+    , test_warm_req_signal("test_warm_req_signal")
+    , reset_req_signal("reset_req_signal")
     , smn_inbound_to_filter("smn_inbound_to_filter")
     , outbound_filter_to_smn("outbound_filter_to_smn")
     , sep_global_base("sep_global_base", 0x0ULL)
@@ -485,8 +489,93 @@ och_sep_ss::och_sep_ss(sc_module_name name, BasicOptions& opt_in)
 
     unused_irq_signal.write(false);
     module_bind();
+    configure_status_knobs();
 
     SC_THREAD(seed_inbound_window);
+    SC_METHOD(reset_req_method);
+    sensitive << aon_rst_req_signal << test_warm_req_signal;
+    SC_THREAD(test_warm_reset_thread);
+}
+
+// "<fw_id>:<value>", each a number in C notation.
+och_sep_ss::status_trigger och_sep_ss::parse_status_trigger(const std::string& text,
+                                                            const std::string& knob) {
+    const size_t colon = text.find(':');
+    if (colon == std::string::npos)
+        throw std::runtime_error("[" + knob + "] expected <fw_id>:<value> in: " + text);
+    const uint32_t fw_id = parse_init_word(trim(text.substr(0, colon)), "fw_id", text);
+    const uint32_t value = parse_init_word(trim(text.substr(colon + 1)), "value", text);
+    if (fw_id > 0xFFu || value > 0xFFFFu)
+        throw std::runtime_error("[" + knob + "] fw_id must fit 8 bits and value 16 in: " + text);
+    status_trigger t;
+    t.armed = true;
+    t.fw_id = static_cast<uint8_t>(fw_id);
+    t.value = static_cast<uint16_t>(value);
+    return t;
+}
+
+void och_sep_ss::configure_status_knobs() {
+    const std::string poke = trim(test_poke_on_status.get_param_value());
+    if (!poke.empty()) {
+        const size_t c1 = poke.find(',');
+        const size_t c2 = c1 == std::string::npos ? c1 : poke.find(',', c1 + 1);
+        if (c2 == std::string::npos || poke.find(',', c2 + 1) != std::string::npos)
+            throw std::runtime_error("[test.poke_on_status] expected <fw_id>:<value>,<addr>,<data> in: " + poke);
+        poke_trigger_ = parse_status_trigger(trim(poke.substr(0, c1)), "test.poke_on_status");
+        poke_addr_ = parse_init_word(trim(poke.substr(c1 + 1, c2 - c1 - 1)), "address", poke);
+        poke_data_ = parse_init_word(trim(poke.substr(c2 + 1)), "data", poke);
+        if ((poke_addr_ & 0x3u) != 0)
+            throw std::runtime_error("[test.poke_on_status] address is not 4-byte aligned: " + poke);
+    }
+    const std::string warm = trim(test_warm_reset_on_status.get_param_value());
+    if (!warm.empty())
+        warm_reset_trigger_ = parse_status_trigger(warm, "test.warm_reset_on_status");
+    if (poke_trigger_.armed || warm_reset_trigger_.armed)
+        scratch_cold->set_status_listener([this](uint32_t word) { on_status_posted(word); });
+}
+
+void och_sep_ss::on_status_posted(uint32_t word) {
+    if (poke_trigger_.matches(word)) {
+        poke_trigger_.armed = false;
+        std::array<unsigned char, 4> bytes{
+            static_cast<unsigned char>(poke_data_),
+            static_cast<unsigned char>(poke_data_ >> 8),
+            static_cast<unsigned char>(poke_data_ >> 16),
+            static_cast<unsigned char>(poke_data_ >> 24),
+        };
+        tlm::tlm_generic_payload trans;
+        trans.set_command(tlm::TLM_WRITE_COMMAND);
+        trans.set_address(poke_addr_);
+        trans.set_data_ptr(bytes.data());
+        trans.set_data_length(bytes.size());
+        trans.set_streaming_width(bytes.size());
+        trans.set_response_status(tlm::TLM_INCOMPLETE_RESPONSE);
+        sc_time delay = SC_ZERO_TIME;
+        constexpr int CPU_INITIATOR_ID = 0;
+        bus->transport(CPU_INITIATOR_ID, trans, delay);
+        std::cout << "[" << sc_time_stamp() << "] test.poke_on_status: wrote 0x" << std::hex
+                  << poke_data_ << " to 0x" << poke_addr_ << std::dec << " ("
+                  << trans.get_response_string() << ")\n";
+    }
+    if (warm_reset_trigger_.matches(word)) {
+        warm_reset_trigger_.armed = false;
+        test_warm_reset_ev_.notify(SC_ZERO_TIME);
+    }
+}
+
+// The reset generation unit takes one request; the AON watchdog and the test knob share it.
+void och_sep_ss::reset_req_method() {
+    reset_req_signal.write(aon_rst_req_signal.read() || test_warm_req_signal.read());
+}
+
+void och_sep_ss::test_warm_reset_thread() {
+    while (true) {
+        wait(test_warm_reset_ev_);
+        std::cout << "[" << sc_time_stamp() << "] test.warm_reset_on_status: requesting a warm reset\n";
+        test_warm_req_signal.write(true);
+        wait(reset_signal.negedge_event());
+        test_warm_req_signal.write(false);
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -609,7 +698,7 @@ void och_sep_ss::create_modules() {
 void och_sep_ss::module_bind() {
     rsu_module->rst_ni(reset_signal);
     rsu_module->cold_rst_ni(cold_reset_signal);
-    rsu_module->reset_req_i(aon_rst_req_signal);
+    rsu_module->reset_req_i(reset_req_signal);
     stdout_dev->nmi_vec_o(nmi_vec_signal);
     cpu_ctrl->rst_ni(reset_signal);
     cpu_ctrl->nmi_vec_o(nmi_vec_signal);
