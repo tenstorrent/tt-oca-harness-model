@@ -405,7 +405,6 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
     periph_router.out[20].bind(stub_dtp_ctrl.reg_socket);
     stub_dtp_ctrl.set_reset_value(0, STUB_MAGIC_DTP);
     periph_router.out[28].bind(stub_dfx_ctrl.reg_socket);
-    stub_dfx_ctrl.set_reset_value(0, 0x00000113u);
 
     // AOU: CSRs on the SMC periph bus; AXI hop is the D2D data path
     // (tt-oca-hw: AoU on SMU smu_axi_in/out == xbar ext_in/ext_out).
@@ -495,6 +494,9 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
     fabric.to_dfd_apb              .bind(stub_dfd.reg_socket);
     fabric.to_mailbox              .bind(stub_mbox.reg_socket);
     fabric.to_dft_csr              .bind(stub_dft.reg_socket);
+    // DFX_CTRL_STATUS_SMU: memory repair done and successful, MBIST done and passed. The SMC
+    // and SEP boot ROMs both gate on these bits. The fabric forwards the full local address.
+    stub_dft.set_reset_value(A_DFX_CTRL, 0x00000113u);
     // Outbound system-NoC traffic is re-exported at the platform boundary
     // (hierarchical initiator bind); smc-vp stubs it, smu-vp binds the xbar.
     fabric.output_axi              .bind(output_axi);
