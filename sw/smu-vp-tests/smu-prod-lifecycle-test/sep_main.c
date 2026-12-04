@@ -3,7 +3,8 @@
 /*
  * SEP side of the SMU configuration tests. The test directory's sep.ini selects a
  * configuration, and its expect.c the lifecycle that configuration must produce. The SEP
- * checks its sensed lifecycle, puts a pattern in its SRAM, and has the SMC read it over the
+ * checks that the SMC reports fuse sensing complete, which the SEP Boot ROM waits for
+ * before it reads any fuse, then checks its sensed lifecycle, puts a pattern in its SRAM, and has the SMC read it over the
  * crossbar. With sep_debug off, the inbound filter decides: PROD leaves it blocking, so the
  * SMC must not see the pattern; TEST_DEV with no disables sets feat_ctrl sep_debug, so it
  * must. Shared by smu-prod-lifecycle-test and smu-test-dev-lifecycle-test.
@@ -16,6 +17,7 @@ extern int printf(const char *format, ...);
 extern const uint32_t expected_lc;
 
 #define SEP_EFUSE_LC_STATE  0x1093000Cu
+#define SMC_FUSE_SENSE_STATUS 0x10A30140u /* SEP_CPU_CTRL; bit 0 smc_fuse_sense_done */
 #define SEP_SRAM_SHARED     0x10009000u
 #define SMC_SCRATCH_GO      0x40062000u   /* SMC scratchpad 0xC0062000 */
 #define SMC_SCRATCH_SEEN    0x40062004u
@@ -30,6 +32,11 @@ extern const uint32_t expected_lc;
 int main(void)
 {
     printf("\n=== SMU configuration test (SEP side) ===\n");
+
+    if ((REG32(SMC_FUSE_SENSE_STATUS) & 1u) == 0u) {
+        printf("FAIL: SMC fuse sensing is not reported complete\n");
+        return 1;
+    }
 
     const uint32_t lc = REG32(SEP_EFUSE_LC_STATE) & 0xFFu;
     if (lc != expected_lc) {
