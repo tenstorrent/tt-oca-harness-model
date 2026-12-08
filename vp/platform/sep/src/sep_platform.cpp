@@ -1202,13 +1202,41 @@ void och_sep_ss::update_crypto_alert() {
 // sep_smn_inbound_axi relay — forwards the external-facing boundary socket
 // directly into inbound_filter->data_socket. Mirrors smn_inbound_axi_req_i's
 // direct connection to u_inbound_filter in sep_system_peripherals.sv.
+//
+// The inbound filter matches the source ID the originator put on AxUSER. A
+// payload that arrives without one is the SMC's, the only master on this port
+// here, so it carries SMC_SOURCE_ID into the filter; otherwise the filter would
+// see sep_axi_extension's SEP CPU default.
 // -----------------------------------------------------------------------------
+namespace {
+class smn_source_stamp {
+public:
+    explicit smn_source_stamp(tlm::tlm_generic_payload& trans)
+        : trans_(trans), stamped_(trans.get_extension<sep::sep_axi_extension>() == nullptr) {
+        ext_.source_id = sep::SMC_SOURCE_ID;
+        if (stamped_) trans_.set_extension(&ext_);
+    }
+    ~smn_source_stamp() {
+        if (stamped_) trans_.clear_extension<sep::sep_axi_extension>();
+    }
+    smn_source_stamp(const smn_source_stamp&) = delete;
+    smn_source_stamp& operator=(const smn_source_stamp&) = delete;
+
+private:
+    tlm::tlm_generic_payload& trans_;
+    sep::sep_axi_extension ext_;
+    bool stamped_;
+};
+}  // namespace
+
 void och_sep_ss::smn_inbound_b_transport(tlm::tlm_generic_payload& trans,
                                                  sc_core::sc_time& delay) {
+    smn_source_stamp stamp(trans);
     smn_inbound_to_filter->b_transport(trans, delay);
 }
 
 unsigned int och_sep_ss::smn_inbound_transport_dbg(tlm::tlm_generic_payload& trans) {
+    smn_source_stamp stamp(trans);
     return smn_inbound_to_filter->transport_dbg(trans);
 }
 
