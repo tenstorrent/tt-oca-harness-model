@@ -23,7 +23,7 @@ No `SC_THREAD`. APB decode is a switch on offset. AXI
 ENABLED (`dest` from `dest_rp`). `connect_peer()` wires the LT PHY
 stub; the peer auto-acks activate.
 
-`smc-vp` parks the APB window at `0xC000_C000` on `periph_router`.
+`smc-vp` parks the APB window at `0xC000_E000` on `periph_router`.
 `irq_o` feeds `intagg` → PLIC source 27. `smu-vp` binds `axi_s[0]` /
 `axi_m[0]` to the SMU xbar `ext_out` / `ext_in`.
 

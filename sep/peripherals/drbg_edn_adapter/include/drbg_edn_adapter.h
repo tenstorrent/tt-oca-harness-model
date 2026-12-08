@@ -57,6 +57,7 @@ private:
         bool   flush_q = true;
         bool   full    = false;
         beat   held{};
+        beat   acked{};
         ack_st st = ack_st::disabled;
     };
 

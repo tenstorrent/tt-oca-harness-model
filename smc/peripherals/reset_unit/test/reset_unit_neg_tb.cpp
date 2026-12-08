@@ -133,6 +133,9 @@ int sc_main(int, char**)
         smc::reset_unit_cfg c2; c2.ref_clk_period_ns = -1.0;
         EXPECT_TRUE(expect_fatal([&]{ smc::reset_unit r("bad_ref", c2); }));
 
+        smc::reset_unit_cfg c2z; c2z.ref_clk_period_ns = 0.0;
+        EXPECT_TRUE(expect_fatal([&]{ smc::reset_unit r("bad_ref0", c2z); }));
+
         smc::reset_unit_cfg c3; c3.access_delay_ns = -2.0;
         EXPECT_TRUE(expect_fatal([&]{ smc::reset_unit r("bad_delay", c3); }));
 

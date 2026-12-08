@@ -6,7 +6,7 @@
  * smc_external + 0x3000 (tt-oca-harness #2922 moved them from + 0x5800).
  *
  * The .ini straps 0xFABCDEF0_12345678. STRAPS_LO is [31:0] and STRAPS_HI is
- * [60:32] (field [28:0]), so the expected words are 0x12345678 / 0x1ABCDEF0.
+ * [62:32] (field [30:0]), so the expected words are 0x12345678 / 0x7ABCDEF0.
  * A zero strap word could not tell this window from a read-as-zero hole.
  */
 #include "smc_common.h"
@@ -31,8 +31,8 @@ int main(void)
         printf("FAIL: STRAPS_LO at smc_external+0x3000\n");
         pass = 0;
     }
-    if (hi != 0x1ABCDEF0u) {
-        printf("FAIL: STRAPS_HI at smc_external+0x3000 (expect [28:0] only)\n");
+    if (hi != 0x7ABCDEF0u) {
+        printf("FAIL: STRAPS_HI at smc_external+0x3000 (expect [30:0] only)\n");
         pass = 0;
     }
 
@@ -40,7 +40,7 @@ int main(void)
     REG_WRITE(SMC_STRAPS_BASE + STRAPS_LO, 0xDEADBEEFu);
     REG_WRITE(SMC_STRAPS_BASE + STRAPS_HI, 0xFFFFFFFFu);
     if (REG_READ(SMC_STRAPS_BASE + STRAPS_LO) != 0x12345678u ||
-        REG_READ(SMC_STRAPS_BASE + STRAPS_HI) != 0x1ABCDEF0u) {
+        REG_READ(SMC_STRAPS_BASE + STRAPS_HI) != 0x7ABCDEF0u) {
         printf("FAIL: straps accepted a software write\n");
         pass = 0;
     }
@@ -48,7 +48,7 @@ int main(void)
     /* The old supplementary slot no longer decodes to the straps. */
     const uint32_t old_lo = REG_READ(SMC_STRAPS_OLD_BASE + STRAPS_LO);
     const uint32_t old_hi = REG_READ(SMC_STRAPS_OLD_BASE + STRAPS_HI);
-    if (old_lo == 0x12345678u || old_hi == 0x1ABCDEF0u) {
+    if (old_lo == 0x12345678u || old_hi == 0x7ABCDEF0u) {
         printf("FAIL: straps still visible at old smc_external+0x5800\n");
         pass = 0;
     }

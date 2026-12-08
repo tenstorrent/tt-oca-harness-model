@@ -15,7 +15,7 @@
  * is 0, write a token first and read it back.
  *
  * Covers realignment Phases 1-3.  The one remaining deliberate deviation from
- * smc_local_xbar_pkg.sv is the VP-only AOU park at 0xC000_C000 (D1=A), which
+ * smc_local_xbar_pkg.sv is the VP-only AOU park at 0xC000_E000, which
  * has no RTL slot; everything else checked here is at its RTL base.
  */
 #include "smc_common.h"
@@ -25,16 +25,22 @@ extern int printf(const char *fmt, ...);
 /* Pre-realignment bases, kept local so a regression that resurrects one is
  * caught even though the macros are gone from smc_common.h.
  *
- * The old OCTS base (0xC000_E000) is deliberately NOT probed: Phase 2 shrank
- * periph_main to the RTL end 0xC000_B800, so that address no longer decodes
- * anywhere and the fabric answers TLM_ADDRESS_ERROR.  The cluster turns that
- * into a load fault and common/start.S traps forever, which would hang this
- * ELF rather than fail it.  The positive OCTS check at 0xC000_A000 already
- * proves the timer moved. */
+ * The old OCTS base (0xC000_E000) is deliberately NOT probed: periph_main
+ * ends at the RTL misc_wrap page end 0xC000_E000, so that address no longer
+ * decodes anywhere and the fabric answers TLM_ADDRESS_ERROR.  The cluster
+ * turns that into a load fault and common/start.S traps forever, which would
+ * hang this ELF rather than fail it.  The positive OCTS check at 0xC000_A000
+ * already proves the timer moved. */
 #define OLD_AVSBUS_BASE     0xC0008000ULL
 #define OLD_AOU_BASE        0xC0004000ULL
+#define OLD_MISC_WRAP_BASE  0xC0002800ULL
+#define OLD_EFUSE_CTRL_BASE 0xC0008000ULL
 
-#define SMC_DFX_CTRL_STATUS_SMU 0xC000B800ULL
+#define PWM_REGWEN          0x04u
+#define PWM_REGWEN_RESET    0x1u
+#define PWM_PWM_EN          0x0Cu
+
+#define SMC_DFX_CTRL_STATUS_SMU 0xC0017000ULL
 
 #define AOU_IP_VERSION      0x00u
 #define AOU_IP_VERSION_EXP  0x00010000u
@@ -103,7 +109,12 @@ int main(void)
               0xFFFFFFFFu, TEL_INTR_MASK);
     REG_WRITE(SMC_TELEMETRY0_BASE + TEL_INTR_ENABLE, 0u);
 
-    printf("AOU @ VP park 0xC000_C000 (D1=A):\n");
+    printf("PWM @ 0xC000_C000:\n");
+    expect_eq("PWM REGWEN reset", REG_READ(SMC_PWM_BASE + PWM_REGWEN), PWM_REGWEN_RESET);
+    expect_rw("PWM PWM_EN", SMC_PWM_BASE + PWM_PWM_EN, 0x5u, 0x5u);
+    REG_WRITE(SMC_PWM_BASE + PWM_PWM_EN, 0u);
+
+    printf("AOU @ VP park 0xC000_E000:\n");
     expect_eq("AOU IP_VERSION", REG_READ(SMC_AOU_BASE + AOU_IP_VERSION),
               AOU_IP_VERSION_EXP);
 
@@ -153,10 +164,10 @@ int main(void)
     expect_eq("MISC stub", REG_READ(SMC_MISC_WRAP_BASE), SMC_STUB_MAGIC_MISC);
     /* chip_config.LC_STATE (misc_wrap + 0x10C) holds its reset value with no SEP to drive it. */
     expect_eq("LC_STATE reset", REG_READ(SMC_MISC_WRAP_BASE + 0x10C) & 0xFFu, 0x0Fu);
-    expect_eq("EFUSE_MAP stub", REG_READ(SMC_EFUSE_MAP_BASE),
-              SMC_STUB_MAGIC_EFUSE_MAP);
     expect_eq("EFUSE_CTRL stub", REG_READ(SMC_EFUSE_CTRL_BASE),
               SMC_STUB_MAGIC_EFUSE_CTL);
+    expect_eq("EFUSE_MAP stub", REG_READ(SMC_EFUSE_MAP_BASE),
+              SMC_STUB_MAGIC_EFUSE_MAP);
     expect_eq("DTP stub", REG_READ(SMC_DTP_CTRL_BASE), SMC_STUB_MAGIC_DTP);
 
     /* DFX_CTRL_STATUS_SMU: memory repair done and successful, MBIST done and passed. Both boot
@@ -169,6 +180,10 @@ int main(void)
               REG_READ(OLD_AVSBUS_BASE + AVS_CFG_0), AVS_CFG_0_RESET);
     expect_ne("old AOU slot 0xC000_4000",
               REG_READ(OLD_AOU_BASE + AOU_IP_VERSION), AOU_IP_VERSION_EXP);
+    expect_ne("old MISC slot 0xC000_2800",
+              REG_READ(OLD_MISC_WRAP_BASE), SMC_STUB_MAGIC_MISC);
+    expect_ne("old EFUSE_CTRL slot 0xC000_8000",
+              REG_READ(OLD_EFUSE_CTRL_BASE), SMC_STUB_MAGIC_EFUSE_CTL);
 
     /* D3=U1 guard: the 16550 lives at wrap +0x100, so a UART-style scratch
      * write at wrap +0x00 must not stick.  If it does, someone re-bound the

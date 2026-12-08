@@ -97,6 +97,7 @@ struct probe : sc_core::sc_module {
     bool     had_ext      = false;
     uint16_t last_src_id  = 0xFFFFu;
     uint8_t  last_cache   = 0xFFu;
+    uint8_t  last_prot    = 0xFFu;
     std::map<uint64_t, uint32_t> mem;
     sc_time block_for = SC_ZERO_TIME;
     std::deque<sc_time> block_sequence;
@@ -119,10 +120,12 @@ struct probe : sc_core::sc_module {
             had_ext     = true;
             last_src_id = ext->source_id;
             last_cache  = ext->axi_cache;
+            last_prot   = ext->prot;
         } else {
             had_ext     = false;
             last_src_id = 0xFFFFu;
             last_cache  = 0xFFu;
+            last_prot   = 0xFFu;
         }
         const unsigned len = std::min(gp.get_data_length(), 4u);
         if (gp.is_write()) {
@@ -228,9 +231,14 @@ constexpr uint64_t A_PERIPH_MAIN = 0xC000'2000ULL;
 constexpr uint64_t A_SPM         = 0xC004'0000ULL;
 constexpr uint64_t A_DMA         = 0xC003'8000ULL;
 constexpr uint64_t A_DFD         = 0xC016'0000ULL;
-constexpr uint64_t A_DFT         = 0xC000'B800ULL;   // RTL DFX_CSR base
-constexpr uint64_t A_AOU_PARK    = 0xC000'C000ULL;   // VP-only AOU park
-constexpr uint64_t A_PERIPH_GONE = 0xC000'E000ULL;   // above RTL periph_main end
+constexpr uint64_t A_DFT         = 0xC001'7000ULL;   // RTL DFX_CTRL base
+constexpr uint64_t A_ZEROER      = 0xC001'1000ULL;   // RTL ZEROER_CTRL base
+constexpr uint64_t A_DTP         = 0xC000'B000ULL;   // RTL DTP_CTRL_REG page
+constexpr uint64_t A_PWM         = 0xC000'C000ULL;   // smc_pwm
+constexpr uint64_t A_PWM_LAST    = 0xC000'C800ULL;   // smc_pwm ctrl word
+constexpr uint64_t A_MISC_WRAP   = 0xC000'D000ULL;   // last periph_main page
+constexpr uint64_t A_AOU_PARK    = 0xC000'E000ULL;   // VP-only AOU park
+constexpr uint64_t A_PERIPH_GONE = 0xC000'F000ULL;   // above AOU park end
 constexpr uint64_t A_CPUCTRL     = 0xC003'9000ULL;
 constexpr uint64_t A_MAILBOX     = 0xC001'8000ULL;
 constexpr uint64_t A_AR          = 0xC001'2000ULL;
@@ -249,6 +257,8 @@ constexpr uint64_t A_HANG_DATA_THR  = 0xC001'0048ULL;
 constexpr uint64_t A_PERIPH_EXT  = 0xC040'0000ULL;
 constexpr uint64_t A_UNMAPPED    = 0xC000'1000ULL;  // gap between WDT and periph
 constexpr uint64_t A_OUTBOUND    = 0x8000'0000ULL;  // in neither aperture
+// Outbound NS is the inverse of address bit 55, so this address leaves secure.
+constexpr uint64_t A_OUTBOUND_SECURE = A_OUTBOUND | (1ULL << 55);
 constexpr uint64_t A_MM_LOCAL    = 0xC100'0000ULL;  // M-mode window (local base)
 
 // FILTER_CONFIG[31:0] field encodings (filter_ctrl.rdl).
@@ -287,11 +297,11 @@ struct tb : sc_core::sc_module {
     driver d_nr_jtag, d_nr_daccel, d_nr_log, d_nr_sys, d_nr_sep;
 
     // Downstream probes (one per fabric initiator socket).
-    probe p_front, p_daccel, p_periph, p_dfd, p_cpu, p_mbox, p_dft, p_out;
+    probe p_front, p_daccel, p_periph, p_dfd, p_cpu, p_mbox, p_dft, p_zeroer, p_out;
     probe p_aR, p_mR, p_xR, p_ibf, p_obf;  // internal-CSR sockets (unused but bound)
     probe p_out_nr;
     probe p_nr_front, p_nr_daccel, p_nr_periph, p_nr_dfd, p_nr_cpu, p_nr_mbox;
-    probe p_nr_dft, p_nr_aR, p_nr_mR, p_nr_xR, p_nr_ibf, p_nr_obf;
+    probe p_nr_dft, p_nr_zeroer, p_nr_aR, p_nr_mR, p_nr_xR, p_nr_ibf, p_nr_obf;
 
     sc_core::sc_signal<bool> rst_n{"rst_n"};
     sc_core::sc_signal<bool> rst_n_nr{"rst_n_nr"};
@@ -324,12 +334,14 @@ struct tb : sc_core::sc_module {
         , d_nr_log("d_nr_log"), d_nr_sys("d_nr_sys"), d_nr_sep("d_nr_sep")
         , p_front("p_front"), p_daccel("p_daccel"), p_periph("p_periph")
         , p_dfd("p_dfd"), p_cpu("p_cpu"), p_mbox("p_mbox"), p_dft("p_dft")
+        , p_zeroer("p_zeroer")
         , p_out("p_out"), p_aR("p_aR"), p_mR("p_mR"), p_xR("p_xR")
         , p_ibf("p_ibf"), p_obf("p_obf")
         , p_out_nr("p_out_nr")
         , p_nr_front("p_nr_front"), p_nr_daccel("p_nr_daccel")
         , p_nr_periph("p_nr_periph"), p_nr_dfd("p_nr_dfd")
         , p_nr_cpu("p_nr_cpu"), p_nr_mbox("p_nr_mbox"), p_nr_dft("p_nr_dft")
+        , p_nr_zeroer("p_nr_zeroer")
         , p_nr_aR("p_nr_aR"), p_nr_mR("p_nr_mR"), p_nr_xR("p_nr_xR")
         , p_nr_ibf("p_nr_ibf"), p_nr_obf("p_nr_obf")
     {
@@ -354,6 +366,7 @@ struct tb : sc_core::sc_module {
         dut.to_cpu_ctrl            .bind(p_cpu   .sock);
         dut.to_mailbox             .bind(p_mbox  .sock);
         dut.to_dft_csr             .bind(p_dft   .sock);
+        dut.to_zeroer_ctrl         .bind(p_zeroer.sock);
         dut.output_axi             .bind(p_out   .sock);
         dut.to_aR_ctrl             .bind(p_aR    .sock);
         dut.to_mR_ctrl             .bind(p_mR    .sock);
@@ -378,6 +391,7 @@ struct tb : sc_core::sc_module {
         dut_noremap.to_cpu_ctrl            .bind(p_nr_cpu   .sock);
         dut_noremap.to_mailbox             .bind(p_nr_mbox  .sock);
         dut_noremap.to_dft_csr             .bind(p_nr_dft   .sock);
+        dut_noremap.to_zeroer_ctrl         .bind(p_nr_zeroer.sock);
         dut_noremap.to_aR_ctrl             .bind(p_nr_aR    .sock);
         dut_noremap.to_mR_ctrl             .bind(p_nr_mR    .sock);
         dut_noremap.to_xR_ctrl             .bind(p_nr_xR    .sock);
@@ -449,9 +463,8 @@ struct tb : sc_core::sc_module {
     }
 
     void test_gpio_irq_halves() {
-        // #2950: all 65 wraps contribute. The split is NumGpioWraps/2, so
-        // wraps [31:0] are peripheral bit 28 and wraps [64:32] are bit 29.
-        // Wrap 64 used to sit past the bonded-only OR and was invisible.
+        // All wraps contribute. Wraps [31:0] are peripheral bit 28 and wraps
+        // [NumGpioWraps-1:32] are bit 29, split at GpioIrqSplit.
         auto settle = [] {
             sc_core::wait(SC_ZERO_TIME);
             sc_core::wait(SC_ZERO_TIME);
@@ -461,14 +474,15 @@ struct tb : sc_core::sc_module {
                 gpio_wrap[i].write(false);
             settle();
         };
-        EXPECT_EQ(65u, smc::kNumGpioWraps);  // smc_pkg::NumGpioWraps
+        EXPECT_EQ(67u, smc::kNumGpioWraps);  // smc_pkg::NumGpioWraps
+        EXPECT_EQ(32u, smc::kGpioIrqSplit);  // GpioIrqSplit
         clear();
         EXPECT_EQ(false, gpio_lower.read());
         EXPECT_EQ(false, gpio_upper.read());
 
         // One-hot sweep over every wrap. Oracle: smc_peripherals.sv
-        // [28] = |gpio_interrupt[31:0], [29] = |gpio_interrupt[64:32].
-        for (unsigned i = 0; i < 65u; ++i) {
+        // [28] = |gpio_interrupt[31:0], [29] = |gpio_interrupt[66:32].
+        for (unsigned i = 0; i < smc::kNumGpioWraps; ++i) {
             gpio_wrap[i].write(true);
             settle();
             EXPECT_EQ(i <= 31u, gpio_lower.read());
@@ -481,7 +495,7 @@ struct tb : sc_core::sc_module {
 
         // Level OR: the half stays high until its last source drops.
         gpio_wrap[0].write(true);
-        gpio_wrap[64].write(true);
+        gpio_wrap[smc::kNumGpioWraps - 1].write(true);
         settle();
         EXPECT_EQ(true, gpio_lower.read());
         EXPECT_EQ(true, gpio_upper.read());
@@ -495,7 +509,7 @@ struct tb : sc_core::sc_module {
         EXPECT_EQ(true, gpio_upper.read());
         clear();
         EXPECT_EQ(false, gpio_upper.read());
-        std::cout << "  [PASS] GPIO irq halves over all 65 wraps\n";
+        std::cout << "  [PASS] GPIO irq halves over all 67 wraps\n";
     }
 
     void run() {
@@ -542,29 +556,37 @@ struct tb : sc_core::sc_module {
 
         d_mmio.write32(A_DFT, 0x5555);
         EXPECT_EQ(1u, p_dft.hits);
+        EXPECT_EQ(A_DFT, p_dft.last_addr);
+
+        d_mmio.write32(A_ZEROER, 0x5556);
+        EXPECT_EQ(1u, p_zeroer.hits);
+        EXPECT_EQ(A_ZEROER, p_zeroer.last_addr);
+        EXPECT_EQ(1u, p_daccel.hits);
 
         d_mmio.write32(A_MAILBOX, 0x6666);
         EXPECT_EQ(1u, p_mbox.hits);
         std::cout << "  [PASS] local decode routing\n";
 
         // ----------------------------------------------------------------
-        // 2b. Realignment Phase 2 window ends.
-        //     periph_main now stops at the RTL 0xC000_B800, so the old VP
-        //     tail (0xC000_C000..0xC000_E7FF) is no longer swallowed; only
-        //     the VP-only AOU park inside it still reaches the periph port.
+        // 2b. periph_main ends with the misc_wrap page (including DTP and
+        //     smc_pwm), followed by the VP-only AOU park at 0xC000_E000;
+        //     the next page does not decode.
         // ----------------------------------------------------------------
         {
             const unsigned periph_before = p_periph.hits;
-            d_mmio.write32(A_AOU_PARK, 0x7777);
-            EXPECT_EQ(periph_before + 1u, p_periph.hits);
-            EXPECT_EQ(A_AOU_PARK, p_periph.last_addr);
+            for (uint64_t a : {A_DTP, A_PWM, A_PWM_LAST, A_MISC_WRAP, A_AOU_PARK}) {
+                d_mmio.write32(a, 0x7777);
+                EXPECT_EQ(a, p_periph.last_addr);
+            }
+            EXPECT_EQ(periph_before + 5u, p_periph.hits);
+            EXPECT_EQ(1u, p_dft.hits);
 
             uint32_t scratch = 0;
             EXPECT_EQ(tlm::TLM_ADDRESS_ERROR_RESPONSE,
                       d_mmio.xfer(tlm::TLM_READ_COMMAND, A_PERIPH_GONE,
                                   &scratch));
-            EXPECT_EQ(periph_before + 1u, p_periph.hits);
-            std::cout << "  [PASS] phase-2 periph_main / AOU park ends\n";
+            EXPECT_EQ(periph_before + 5u, p_periph.hits);
+            std::cout << "  [PASS] periph_main / PWM / misc_wrap / AOU park ends\n";
         }
 
         // ----------------------------------------------------------------
@@ -692,9 +714,9 @@ struct tb : sc_core::sc_module {
         // ----------------------------------------------------------------
         // 8. Outbound filter: deny a range; elsewhere stays default-allow.
         // ----------------------------------------------------------------
-        program_filter(A_OBF, A_OUTBOUND, 0x0100'0000ULL, CFG_DENY);
+        program_filter(A_OBF, A_OUTBOUND_SECURE, 0x0100'0000ULL, CFG_DENY);
         EXPECT_EQ(tlm::TLM_ADDRESS_ERROR_RESPONSE,
-                  d_mmio.xfer(tlm::TLM_WRITE_COMMAND, A_OUTBOUND, &scratch));
+                  d_mmio.xfer(tlm::TLM_WRITE_COMMAND, A_OUTBOUND_SECURE, &scratch));
         const unsigned out_h = p_out.hits;
         EXPECT_EQ(tlm::TLM_OK_RESPONSE,              // outside deny range
                   d_mmio.xfer(tlm::TLM_WRITE_COMMAND, 0x8800'0000ULL, &scratch));
@@ -841,6 +863,34 @@ struct tb : sc_core::sc_module {
                       p_out.last_src_id);
         }
         std::cout << "  [PASS] output remap re-tags source_id even when valid=0\n";
+
+        // 12g. AxPROT: every internal initiator issues data/secure/privileged
+        //      (0b101); the output path then sets NS. Direct and M-mode remap
+        //      issue the inverse of bit 55 of the outgoing address, Xvisor
+        //      remap always issues NS.
+        {
+            constexpr uint8_t PROT_SECURE = 0b0101;
+            constexpr uint8_t PROT_NS     = 0b0111;
+            const uint32_t bit55_hi = OR_VALID_HI | 0x0080'0000u;
+            auto prot_out = [&](uint64_t a, bool initiator_ns) {
+                d_mmio.xfer(tlm::TLM_WRITE_COMMAND, a, &scratch, true,
+                            smc::SMC_ID, initiator_ns);
+                return p_out.last_prot;
+            };
+            EXPECT_EQ(PROT_NS,     prot_out(A_OUTBOUND, false));
+            EXPECT_EQ(PROT_SECURE, prot_out(A_OUTBOUND_SECURE, true));
+
+            d_mmio.write32(A_MR + 6 * 0x08 + 0x00, 0u);
+            d_mmio.write32(A_MR + 6 * 0x08 + 0x04, OR_VALID_HI | 0x0000'0001u);
+            EXPECT_EQ(PROT_NS, prot_out(mm_base + (6ULL << 20) + 0x10, false));
+            d_mmio.write32(A_MR + 6 * 0x08 + 0x04, bit55_hi);
+            EXPECT_EQ(PROT_SECURE, prot_out(mm_base + (6ULL << 20) + 0x10, true));
+
+            d_mmio.write32(A_XR + 2 * 0x08 + 0x04, bit55_hi);
+            EXPECT_EQ(PROT_NS, prot_out(xv_base + (2ULL << 20) + 0x10, false));
+            EXPECT_EQ(PROT_NS, prot_out(xv_base + (3ULL << 20) + 0x10, false));
+        }
+        std::cout << "  [PASS] outbound AxPROT: initiator value and per-path NS\n";
 
         // 12e. Reset clears the registers (offset and valid) → identity again.
         pulse_reset();
@@ -1347,15 +1397,22 @@ struct tb : sc_core::sc_module {
         pulse_reset();
 
         // ----------------------------------------------------------------
-        // 22. Outbound-filter NS matching (plain path forces SMC_SRC_ID=3).
+        // 22. Outbound-filter NS matching: the filter sees the NS the output
+        //     path assigned, whatever NS the initiator drove.
         // ----------------------------------------------------------------
-        program_filter(A_OBF, A_OUTBOUND, 0x1000ULL, CFG_EN);  // secure-only deny
+        program_filter(A_OBF, A_OUTBOUND_SECURE, 0x1000ULL, CFG_EN);  // secure-only deny
+        for (const bool initiator_ns : {false, true}) {
+            EXPECT_EQ(tlm::TLM_ADDRESS_ERROR_RESPONSE,
+                      d_mmio.xfer(tlm::TLM_WRITE_COMMAND, A_OUTBOUND_SECURE,
+                                  &scratch, true, 0, initiator_ns));
+            EXPECT_EQ(tlm::TLM_OK_RESPONSE,
+                      d_mmio.xfer(tlm::TLM_WRITE_COMMAND, A_OUTBOUND, &scratch,
+                                  true, 0, initiator_ns));
+        }
+        program_filter(A_OBF, A_OUTBOUND, 0x1000ULL, CFG_DENY | CFG_ALLOW_NS);  // NS-only deny
         EXPECT_EQ(tlm::TLM_ADDRESS_ERROR_RESPONSE,
                   d_mmio.xfer(tlm::TLM_WRITE_COMMAND, A_OUTBOUND, &scratch,
                               true, 0, false));
-        EXPECT_EQ(tlm::TLM_OK_RESPONSE,
-                  d_mmio.xfer(tlm::TLM_WRITE_COMMAND, A_OUTBOUND, &scratch,
-                              true, 0, true));
         std::cout << "  [PASS] outbound-filter NS matching\n";
 
         // ----------------------------------------------------------------

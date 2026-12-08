@@ -17,8 +17,8 @@
  * | 0x10   | CTRL_STATUS  | RW/RO  | int_en[0], busy status[32]; write    |
  * |        |              |        | triggers the zero job when SIZE!=0   |
  *
- * System window (docs): `0xC003_8200`, size `0x18`.  Fabric routes control
- * through `smc_fabric.to_data_accel_ctrl`; IRQ feeds internal interrupt 3.
+ * System window (docs): `0xC001_1000`, size `0x18`.  Fabric routes control
+ * through `smc_fabric.to_zeroer_ctrl`; IRQ feeds internal interrupt 3.
  */
 
 #ifndef SMC_MEMORY_ZEROER_H_
@@ -46,8 +46,8 @@ namespace smc {
 // ---------------------------------------------------------------------------
 
 struct memory_zeroer_cfg {
-    /// SMC fabric decode window base (docs: data-accelerator zeroer ctrl).
-    static constexpr uint64_t DEFAULT_BASE_ADDR = 0xC003'8200ULL;
+    /// SMC fabric decode window base (docs: internal CSR zeroer ctrl).
+    static constexpr uint64_t DEFAULT_BASE_ADDR = 0xC001'1000ULL;
     /// Register file span (DEST_ADDR + SIZE + CTRL_STATUS).
     static constexpr uint64_t WINDOW_SIZE       = 0x18ULL;
 

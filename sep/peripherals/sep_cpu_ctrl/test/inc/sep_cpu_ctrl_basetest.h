@@ -86,7 +86,7 @@ class sep_cpu_ctrl_basetest : public sc_module
       KM_WIPE_CTRL_READ = (0x1),
       DMA_BUS_ERR_STATUS_READ = (0x3),
       DMA_BUS_ERR_CLEAR_READ = (0x0),
-      PERIPH_BUS_ERR_STATUS_READ = (0x7F),
+      PERIPH_BUS_ERR_STATUS_READ = (0xFF),
       PERIPH_BUS_ERR_CLEAR_READ = (0x0),
       SEP_VERSION_ID_READ = (0x0)
     };
@@ -127,7 +127,7 @@ class sep_cpu_ctrl_basetest : public sc_module
       DMA_BUS_ERR_STATUS_WRITE = (0x0),
       DMA_BUS_ERR_CLEAR_WRITE = (0x1),
       PERIPH_BUS_ERR_STATUS_WRITE = (0x0),
-      PERIPH_BUS_ERR_CLEAR_WRITE = (0x7F),
+      PERIPH_BUS_ERR_CLEAR_WRITE = (0xFF),
       SEP_VERSION_ID_WRITE = (0x0)
     };
 

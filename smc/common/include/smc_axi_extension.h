@@ -19,9 +19,10 @@
 //   axi_id      -- transaction ID.  We use the hart index, so MMIO peers can
 //                  identify the originating hart for diagnostics.
 //   prot[0]     -- 1 == data, 0 == instruction (= !is_fetch).
-//   prot[1]     -- 1 == non-secure, 0 == secure.  We do not yet model
-//                  TrustZone-style secure mode in SMC, so this is hard-wired
-//                  to 1 today.
+//   prot[1]     -- 1 == non-secure, 0 == secure.  smc_fabric forces every
+//                  internal master secure on entry and sets it on the way out
+//                  per output path (Xvisor remap: 1; M-mode remap and direct
+//                  path: inverse of address bit 55).
 //   prot[2]     -- 1 == privileged (M or S), 0 == user (U).  Driven from
 //                  `iss_hart::privilegeMode()` at the time the access is
 //                  emitted.  Tracks the spec'd

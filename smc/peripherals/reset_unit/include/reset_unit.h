@@ -13,8 +13,8 @@
  * The Reset Unit is the central reset controller of the SMC: it sequences
  * the chip-level cold / primary / core / WDT resets, distributes per-clock-
  * domain synchronised resets, drives the 32 per-subsystem reset-control
- * bundles, implements the PCIe Function-Level-Reset (FLR) "cool reset" flow,
- * and exposes a 32-bit AXI-Lite register block to firmware.
+ * bundles, implements the isolation sequence that ends in a cool reset, and
+ * exposes a 32-bit AXI-Lite register block to firmware.
  *
  * ---
  * ## Authoritative references (tt-oca-hw)
@@ -26,7 +26,7 @@
  * | `hw/smc/smc_reset_unit/rtl/smc_reset_unit.sv`                  | Top-level structural wrapper |
  * | `hw/smc/smc_reset_unit/rtl/smc_reset_ctrl.sv`                  | Cold/primary/core/WDT reset derivation |
  * | `hw/smc/smc_reset_unit/rtl/smc_subsystem_resets.sv`           | Per-subsystem reset-control + lock logic |
- * | `hw/smc/smc_reset_unit/rtl/smc_cool_reset_wrap.sv`            | FLR cool-reset counters + isolate-request logic |
+ * | `hw/smc/smc_reset_unit/rtl/smc_cool_reset_wrap.sv`            | Isolation sequence, cool-reset counters and cause record |
  * | `hw/smc/smc_reset_unit/rtl/smc_reset_sync.sv`                 | Per-clock-domain reset synchronisers |
  * | `hw/smc/smc_reset_unit/rtl/smc_reset_unit_pkg.sv`            | `reset_ctrl_t` bundle definition |
  * | `hw/smc/smc_pkg.sv`                                           | `jtag_smc_reset_ctrl_t` override struct |
@@ -36,7 +36,7 @@
  * ## Register map (from reset_unit.rdl, offsets relative to the IP base)
  *
  * All registers are 32-bit; the block decodes an 8-bit address window
- * (`RESET_UNIT_REG_MIN_ADDR_WIDTH = 8`, `RESET_UNIT_REG_SIZE = 0xCC`).
+ * (`RESET_UNIT_REG_MIN_ADDR_WIDTH = 8`, `RESET_UNIT_REG_SIZE = 0xD0`).
  *
  * ```
  * Offset  Name                                 SW   Reset        Description
@@ -55,11 +55,12 @@
  * 0xA8    SYNC_REG                             rw   0x00000000   bit0: global sync IRQ
  * 0xB0    ISOLATE_REQ_REG                      rw   0x00000000   SW isolate request (per-SS)
  * 0xB4    ISOLATE_REQ_PINEN_REG                rw   0x00000000   Enable external pin → isolate
- * 0xB8    ISOLATE_REQ_SMC_REG                  rw   0x00000000   bit0: HW-set on FLR, SW-cleared
- * 0xBC    ISOLATE_REQ_SMCEN_REG                rw   0x00000000   Enable FLR lock → isolate
- * 0xC0    ISOLATE_REQ_VIS                      r    (HW)         bit0=isolate_req_pin, bit4=cool_n_in, bit8=cool_n_out
- * 0xC4    ISOLATE_REQ_FLR_COUNTER_VALUE        rw   0x00000000   Cycles after FLR before cool reset asserts
- * 0xC8    ISOLATE_REQ_FLR_RESET_COUNTER_VALUE  rw   0x00000000   Cool-reset assertion duration (0 ⇒ no FLR)
+ * 0xB8    ISOLATE_REQ_SMC_REG                  rw   0x00000000   bit0: set by the trigger edge, write-1-to-clear
+ * 0xBC    ISOLATE_REQ_SMCEN_REG                rw   0x00000000   Subsystems isolated by, and awaited by, the sequence
+ * 0xC0    ISOLATE_REQ_VIS                      r    (HW)         bit0=isolate_req_pin, [5:4]=cool_reset_cause
+ * 0xC4    ISOLATE_REQ_FLR_COUNTER_VALUE        rw   0x00000000   Isolation timeout N (cycles) before the cool reset
+ * 0xC8    ISOLATE_REQ_FLR_RESET_COUNTER_VALUE  rw   0x00000000   Cool-reset hold M (cycles); 0 ⇒ no sequence
+ * 0xCC    ISOLATE_REQ_ACK_CAPTURE              r    0x00000000   isolate_req_ack_i captured in the clock before the cool reset asserts
  * ```
  *
  * Holes inside the window are RAZ/WI; accesses ≥ `WINDOW_SIZE` →
@@ -93,18 +94,32 @@
  * zero-delay pass-through, so e.g. `rst_primary_smc_clk_no == rst_primary_n`.
  *
  * ---
- * ## FLR "cool reset" flow (functional abstraction of smc_cool_reset_wrap.sv)
+ * ## Isolation sequence (functional abstraction of smc_cool_reset_wrap.sv)
  *
- * On a rising edge of `cfg_flr_pf_active_i` the model:
- *  1. Sets `ISOLATE_REQ_SMC_REG.bit0` (HW set; software clears it by writing).
- *  2. If `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE != 0`, schedules the cool-reset
- *     pulse on `rst_cool_no` (active-low): asserted (0) after
- *     `FLR_COUNTER_VALUE × ref_clk_period_ns`, then released (1) after a
- *     further `FLR_RESET_COUNTER_VALUE × ref_clk_period_ns`.
- *     A zero reset-counter value suppresses the flow entirely (matches RTL).
+ * On a rising edge of `isolate_sequence_trigger_i` the model:
+ *  1. Sets `ISOLATE_REQ_SMC_REG.bit0`. Software clears it by writing 1.
+ *  2. Starts the sequence unless `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` (M) is
+ *     zero or an earlier sequence has not finished its hold. A trigger edge
+ *     in either case still sets `ISOLATE_REQ_SMC_REG.bit0` and starts nothing.
  *
- * The FLR counter registers live in the **cold-reset** domain and therefore
- * retain their values across a cool reset (the LT model honours this).
+ * A started sequence asserts `rst_cool_no` (active-low) `N + 1` reference
+ * clocks after the trigger edge, where N is `ISOLATE_REQ_FLR_COUNTER_VALUE`,
+ * and releases it M reference clocks later. When `ISOLATE_REQ_SMCEN_REG` is
+ * non-zero and `isolate_req_ack_i` is high for every enabled bit, the wait
+ * ends early: the cool reset asserts one reference clock after the first
+ * clock in which that held. The edge is sampled at reference-clock
+ * granularity relative to the trigger; synchroniser latency is abstracted.
+ *
+ * One reference clock before the cool reset asserts, in the clock that ends
+ * the wait (the first one in which the acknowledges held, or the last one of
+ * the count), the model records the cause
+ * (`ISOLATE_REQ_VIS.cool_reset_cause` = `seq_ack` or `seq_timeout`) and
+ * captures `isolate_req_ack_i` in `ISOLATE_REQ_ACK_CAPTURE`. Both come from
+ * that clock, so a change of the acknowledges before the cool reset asserts
+ * does not alter them. A fall of
+ * `rst_cool_ni` while the sequence is not holding the cool reset records
+ * `pin`. The record and every ISOLATE_REQ_* register live in the cold-reset
+ * domain, so they survive the cool reset.
  *
  * ---
  * ## CCI configuration parameters
@@ -112,7 +127,7 @@
  * | Name               | Type     | Default | Mutability | Purpose |
  * |--------------------|----------|---------|------------|---------|
  * | `num_subsystems`   | unsigned | 32      | immutable  | Sizes `ss_reset_ctrl_o[]` (1..32; reg fields are 32-bit). |
- * | `ref_clk_period_ns`| double   | 10.0    | immutable  | Reference-clock period used for FLR counter timing. |
+ * | `ref_clk_period_ns`| double   | 10.0    | immutable  | Reference-clock period used for FLR counter timing (> 0). |
  * | `access_delay_ns`  | double   | 2.0     | mutable    | TLM `b_transport` annotated delay (AXI-Lite latency). |
  *
  * Override before construction via the CCI broker:
@@ -272,8 +287,15 @@ struct reset_unit_cfg {
     static constexpr uint64_t ISOLATE_REQ_VIS                     = 0xC0;
     static constexpr uint64_t ISOLATE_REQ_FLR_COUNTER_VALUE       = 0xC4;
     static constexpr uint64_t ISOLATE_REQ_FLR_RESET_COUNTER_VALUE = 0xC8;
+    static constexpr uint64_t ISOLATE_REQ_ACK_CAPTURE             = 0xCC;
 
-    /// Decoded address window (8-bit address ⇒ 256 B; RESET_UNIT_REG_SIZE=0xCC).
+    /// `ISOLATE_REQ_VIS.cool_reset_cause` encodings.
+    static constexpr uint32_t COOL_CAUSE_NONE        = 0;
+    static constexpr uint32_t COOL_CAUSE_PIN         = 1;
+    static constexpr uint32_t COOL_CAUSE_SEQ_ACK     = 2;
+    static constexpr uint32_t COOL_CAUSE_SEQ_TIMEOUT = 3;
+
+    /// Decoded address window (8-bit address ⇒ 256 B; RESET_UNIT_REG_SIZE=0xD0).
     static constexpr uint64_t WINDOW_SIZE = 0x100;
 
     /// Per-IP base address inside the SMC fabric (informational; the model
@@ -305,7 +327,8 @@ struct reset_unit_cfg {
  * | `smc_wdt_second_timeout_i`    | in  | 1b    | SMC WDT second timeout (forces core/WDT reset). |
  * | `rst_cool_ni`                 | in  | 1b    | Incoming cool reset from primary chiplet (active-low). |
  * | `isolate_req_pin_i`           | in  | 1b    | External isolate-request pin. |
- * | `cfg_flr_pf_active_i`         | in  | 1b    | PCIe FLR active (rising edge starts cool-reset flow). |
+ * | `isolate_sequence_trigger_i`  | in  | 1b    | Isolation sequence trigger (rising edge starts the sequence). |
+ * | `isolate_req_ack_i`           | in  | 32b   | Per-subsystem isolation acknowledge; ends the wait early when every `ISOLATE_REQ_SMCEN_REG` bit is high. |
  * | `ss_reset_complete_i`         | in  | 32b   | Per-subsystem reset-complete status. |
  * | `captured_straps_i`           | in  | 64b   | Captured GPIO straps (MMIO is the separate `straps` addrmap). |
  * | `powergood_stable_o`          | out | 1b    | Stable (stretched) power-good. |
@@ -317,7 +340,7 @@ struct reset_unit_cfg {
  * | `rst_core_smc_clk_no`         | out | 1b    | Core reset, SMC-clk domain. |
  * | `rst_wdt_smc_clk_no`          | out | 1b    | WDT reset, SMC-clk domain. |
  * | `rst_cool_no`                 | out | 1b    | Outgoing cool reset to secondary chiplets (active-low). |
- * | `skip_mem_repair_o`           | out | 1b    | Skip memory repair / MBIST during FLR. |
+ * | `skip_mem_repair_o`           | out | 1b    | Skip memory repair / MBIST while the pin or `ISOLATE_REQ_SMC_REG` is set. |
  * | `sync_irq_o`                  | out | 1b    | Global sync IRQ (SYNC_REG.bit0). |
  * | `isolate_req_o`               | out | 32b   | Per-subsystem isolate request. |
  * | `ss_config_o`                 | out | 32b   | Subsystem configuration register value. |
@@ -327,7 +350,8 @@ struct reset_unit_cfg {
  *
  * | Method                 | Sensitivity         | Purpose |
  * |------------------------|---------------------|---------|
- * | `input_method`         | all input ports     | Recompute reset levels, clear register groups on reset-assert edges, detect FLR edge. |
+ * | `input_method`         | all input ports     | Recompute reset levels, clear register groups on reset-assert edges, detect the trigger edge and acknowledges. |
+ * | `flr_latch_method`     | `flr_latch_event_`  | Record the cool-reset cause and acknowledge capture in the clock that ends the wait. |
  * | `flr_assert_method`    | `flr_assert_event_` | Drive the cool-reset pulse low. |
  * | `flr_deassert_method`  | `flr_deassert_event_`| Release the cool-reset pulse. |
  * | `output_method`        | `recompute_event_`  | **Sole driver** of every output signal. |
@@ -387,7 +411,8 @@ public:
     sc_core::sc_in<bool>     smc_wdt_second_timeout_i;
     sc_core::sc_in<bool>     rst_cool_ni;
     sc_core::sc_in<bool>     isolate_req_pin_i;
-    sc_core::sc_in<bool>     cfg_flr_pf_active_i;
+    sc_core::sc_in<bool>     isolate_sequence_trigger_i;
+    sc_core::sc_in<uint32_t> isolate_req_ack_i;
     sc_core::sc_in<uint32_t> ss_reset_complete_i;
     sc_core::sc_in<uint64_t> captured_straps_i;
 
@@ -492,8 +517,21 @@ private:
     /// Clear the cold-domain register group (FLR / isolate registers).
     void clear_cold_regs(bool isolate_pin);
 
-    /// Start the FLR cool-reset pulse sequence (called on cfg_flr rising edge).
+    /// Start the isolation sequence (called on the trigger's rising edge).
     void flr_kick();
+
+    /// End the isolation wait early once every enabled subsystem has acknowledged.
+    void check_acks();
+
+    /// Every subsystem enabled in `ISOLATE_REQ_SMCEN_REG` is high in @p acks.
+    bool acks_done(uint32_t acks) const;
+
+    /// Record the cool-reset cause and acknowledge capture from the current
+    /// `isolate_req_ack_i`, in the clock that ends the wait.
+    void latch_record();
+
+    /// Scheduled `latch_record()` at the end of the full timeout.
+    void flr_latch_method();
 
     // ------------------------------------------------------------------
     // State
@@ -521,6 +559,8 @@ private:
     uint32_t isolate_req_smcen_reg_ = 0;
     uint32_t flr_counter_value_       = 0;
     uint32_t flr_reset_counter_value_ = 0;
+    uint32_t cool_reset_cause_        = 0; ///< ISOLATE_REQ_VIS.cool_reset_cause.
+    uint32_t ack_capture_             = 0; ///< ISOLATE_REQ_ACK_CAPTURE.
 
     /// Synced copy of `ss_reset_complete_i` (read via SS_RESET_COMPLETE).
     uint32_t ss_reset_complete_ = 0;
@@ -532,9 +572,17 @@ private:
     // Reset-assert edge tracking (previous derived levels).
     bool prev_primary_n_ = true;
     bool prev_cold_n_    = true;
-    bool prev_flr_active_ = false;
+    bool prev_trigger_ = false;
+    bool prev_cool_pin_n_ = true;
+
+    // Isolation sequence progress.
+    bool seq_busy_        = false; ///< Started and the cool-reset hold has not ended.
+    bool seq_waiting_     = false; ///< Between the trigger edge and the cool-reset assertion.
+    bool seq_latched_     = false; ///< The cause and capture of this sequence are recorded.
+    sc_core::sc_time seq_start_;   ///< Time of the trigger edge that started the sequence.
 
     sc_core::sc_event recompute_event_;     ///< Triggers `output_method`.
+    sc_core::sc_event flr_latch_event_;     ///< Records the cause and capture, a clock before assertion.
     sc_core::sc_event flr_assert_event_;    ///< Triggers cool-reset assertion.
     sc_core::sc_event flr_deassert_event_;  ///< Triggers cool-reset release.
 
@@ -553,7 +601,7 @@ struct straps_cfg {
     static constexpr uint64_t OFF_STRAPS_LO  = 0x0;
     static constexpr uint64_t OFF_STRAPS_HI  = 0x4;
     static constexpr uint64_t WINDOW_SIZE    = 0x8;
-    static constexpr uint32_t STRAPS_HI_MASK = 0x1FFFFFFFu; ///< [28:0]
+    static constexpr uint32_t STRAPS_HI_MASK = 0x7FFFFFFFu; ///< [30:0]
     static constexpr uint64_t SMC_BASE_ADDR  = 0xC040'3000ULL;
 };
 

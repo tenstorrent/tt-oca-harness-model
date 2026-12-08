@@ -3,7 +3,7 @@
 #include "efuse_basetest.h"
 
 // Full register map for the combined sep_efuse model.
-// Shadow (0x000-0x3FC), INTERFACE_CTRL (0x400-0x418), EFUSE_MMR (0x500-0x56C).
+// INTERFACE_CTRL (0x000-0x018), EFUSE_MMR (0x400-0x46C), Shadow (0x800-0xBFC).
 efuse_basetest::Register_Property_t reg_map[] = {
     // Shadow registers
     {sep_efuse::LOCKS_LO_OFFSET,              efuse_basetest::LOCKS_LO_READ,              efuse_basetest::LOCKS_LO_WRITE,              efuse_basetest::LOCKS_LO_RESET,              "LOCKS_LO"},

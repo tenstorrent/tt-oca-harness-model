@@ -44,21 +44,21 @@ static inline uint32_t sep_get_smc_base(void) {
 #define SMC_SCRATCH_BASE_OFFSET     0x39080u
 
 // Chip config block (VERSION_LO/HI, CHIP_ID, LC_STATE, RAS_BANK_INFO).
-#define SMC_CHIP_ID_OFFSET          0x2908u
+#define SMC_CHIP_ID_OFFSET          0xD108u
 
 // SMC fuse map — chiplet/package ID for usage constraints (C13.7).
 // 8 × 32-bit words each. SEP reads via AXI: smc_base + offset.
 // These are the shared offsets for the SMC fuse-map register window.
 #define SMC_FUSE_MAP_CHIPLET_ID_OFFSET  0xB008u
 #define SMC_FUSE_MAP_PACKAGE_ID_OFFSET  0xB028u
-#define SMC_LC_STATE_OFFSET         0x290Cu
+#define SMC_LC_STATE_OFFSET         0xD10Cu
 
 // SMC SRAM (SPM memory).
 #define SMC_SRAM_OFFSET             0x60000u
 #define SMC_SRAM_SIZE_BYTES         0x100000u   // 1 MiB
 
 // DFX_CTRL_STATUS_SMU register — memory repair + MBIST status (merged into single register).
-#define SMC_DFX_CTRL_STATUS_SMU_OFFSET  0xB800u
+#define SMC_DFX_CTRL_STATUS_SMU_OFFSET  0x17000u
 
 // DFX_CTRL_STATUS bitfield (same for SOC and SEP_SMC views).
 #define DFT_STATUS_MEM_REPAIR_DONE_BIT      0

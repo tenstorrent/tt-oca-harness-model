@@ -163,6 +163,9 @@ void drbg_edn_adapter::step()
             fifo_clr = false;
         }
 
+        if (ep_[i].st == ack_st::ack && !flush[i])
+            ep_[i].acked = ep_[i].held;
+
         const bool ep_push = live[i] && stage_pop && grant && winner == static_cast<int>(i);
         const bool clr = fifo_clr || flush[i];
         const bool wready = !ep_[i].full;
@@ -198,13 +201,9 @@ void drbg_edn_adapter::drive_combo()
         const bool flush = !rst || clear || endpoint_cancel_i[i].read();
         const bool ack = rst && !flush && ep_[i].st == ack_st::ack;
         edn_ack_o[i].write(ack);
-        if (flush || !ep_[i].full) {
-            edn_bus_o[i].write(0);
-            edn_fips_o[i].write(false);
-        } else {
-            edn_bus_o[i].write(ep_[i].held.data);
-            edn_fips_o[i].write(ep_[i].held.fips);
-        }
+        const beat& word = ep_[i].full ? ep_[i].held : ep_[i].acked;
+        edn_bus_o[i].write(word.data);
+        edn_fips_o[i].write(word.fips);
     }
 }
 

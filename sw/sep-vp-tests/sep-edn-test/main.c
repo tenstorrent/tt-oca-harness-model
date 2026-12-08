@@ -3,7 +3,7 @@
 /*
  * EDN (Entropy Distribution Network) Register Test for SEP Platform
  *
- * Tests basic register access for the EDN module at 0x10915800.
+ * Tests basic register access for the EDN module at 0x10914000.
  * Verifies reset values, CTRL write/readback, and SW command interface.
  *
  * Flow:
@@ -26,12 +26,12 @@
 extern int printf(const char *format, ...);
 
 /* ================================================================== */
-/* EDN Base Address (DRBG_EDN_BASE from sep_crypto_pkg.sv)             */
+/* EDN Base Address (SEP_TOP_EDN_BASE_ADDR from sep_addr.h)            */
 /* ================================================================== */
 #define CSRNG_BASE                      0x10915000
 #define CSRNG_CTRL                      (CSRNG_BASE + 0x14)
 
-#define EDN_BASE                        0x10915800
+#define EDN_BASE                        0x10914000
 
 /* ================================================================== */
 /* EDN Register Map                                                    */

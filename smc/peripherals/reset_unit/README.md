@@ -72,7 +72,8 @@ SC_MODULE(reset_unit) {
     // Inputs
     sc_in<bool>     powergood_i, rst_cold_ni, fuse_reset_ni, rst_ext_wdt_ni;
     sc_in<bool>     smc_wdt_first_timeout_i, smc_wdt_second_timeout_i;
-    sc_in<bool>     rst_cool_ni, isolate_req_pin_i, cfg_flr_pf_active_i;
+    sc_in<bool>     rst_cool_ni, isolate_req_pin_i, isolate_sequence_trigger_i;
+    sc_in<uint32_t> isolate_req_ack_i;
     sc_in<uint32_t> ss_reset_complete_i;
     sc_in<uint64_t> captured_straps_i;
 
@@ -131,11 +132,18 @@ See `doc/implementation.adoc` for the CCI catalogue and `smc-vp` bind.
   `SS_*_HOLD`, `SS_FORCE_TO_REF_CLK` map bit `i` to `ss_reset_ctrl_o[i]`.
 - **JTAG overrides** (`set_jtag_ctrl`): force fuse / cold / cool / core resets
   and per-subsystem cold/warm resets, mirroring `jtag_smc_reset_ctrl_t`.
-- **FLR cool-reset flow**: a rising edge on `cfg_flr_pf_active_i` sets
-  `ISOLATE_REQ_SMC_REG.bit0` (software clears it) and — if the reset-duration
-  counter is non-zero — pulses `rst_cool_no` low after
-  `FLR_COUNTER_VALUE × ref_clk_period_ns`, for
-  `FLR_RESET_COUNTER_VALUE × ref_clk_period_ns`.
+- **Isolation sequence**: a rising edge on `isolate_sequence_trigger_i` sets
+  `ISOLATE_REQ_SMC_REG.bit0` (software writes 1 to clear it) and — if the
+  reset-duration counter is non-zero and no earlier sequence is still holding
+  the cool reset — pulses `rst_cool_no` low
+  `(FLR_COUNTER_VALUE + 1) × ref_clk_period_ns` after the edge, for
+  `FLR_RESET_COUNTER_VALUE × ref_clk_period_ns`. The wait ends early, one
+  reference clock after the clock that sees them, once `isolate_req_ack_i` is
+  high for every bit of `ISOLATE_REQ_SMCEN_REG` (and that register is
+  non-zero). `ISOLATE_REQ_VIS[5:4]` records the cause (`pin`, `seq_ack`,
+  `seq_timeout`) and `ISOLATE_REQ_ACK_CAPTURE` the acknowledges, both taken in the clock that
+  ends the wait (one reference clock before the assertion); both survive the
+  cool reset.
 - **Isolate request**:
   `isolate_req_o[i] = ISOLATE_REQ_REG[i] | (ISOLATE_REQ_PINEN_REG[i] & pin) | (ISOLATE_REQ_SMCEN_REG[i] & smc_latch)`.
 - **Reset domains**: a cold reset clears every register; a cool/FLR reset

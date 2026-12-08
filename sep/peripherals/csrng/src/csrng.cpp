@@ -164,18 +164,14 @@ void csrng_model::hw_app_handler::send_command(const uint32_t* words,
                                                uint32_t& ack_status)
 {
     if (words == nullptr || count == 0 || count > 13 || !is_ready()) {
-        last_ack_ = CMD_INVALID_CMD_SEQ;
+        raise_exception(CMD_INVALID_CMD_SEQ);
         ack_status = last_ack_;
-        owner_.m_intr_hw_inst_exc = true;
-        owner_.intr_update_event.notify(SC_ZERO_TIME);
         return;
     }
     const uint8_t clen = static_cast<uint8_t>((words[0] >> 4) & 0xFu);
     if (count != static_cast<uint32_t>(clen) + 1u) {
-        last_ack_ = CMD_INVALID_ACMD;
+        raise_exception(CMD_INVALID_ACMD);
         ack_status = last_ack_;
-        owner_.m_intr_hw_inst_exc = true;
-        owner_.intr_update_event.notify(SC_ZERO_TIME);
         return;
     }
 
@@ -192,10 +188,17 @@ void csrng_model::hw_app_handler::send_command(const uint32_t* words,
     owner_.process_command();
     last_ack_ = static_cast<uint32_t>(owner_.m_cmd_status);
     ack_status = last_ack_;
-    if (last_ack_ != CMD_SUCCESS) {
-        owner_.m_intr_hw_inst_exc = true;
-        owner_.intr_update_event.notify(SC_ZERO_TIME);
-    }
+    if (last_ack_ != CMD_SUCCESS)
+        raise_exception(last_ack_);
+}
+
+void csrng_model::hw_app_handler::raise_exception(uint32_t ack)
+{
+    last_ack_ = ack;
+    if (static_cast<DT>(owner_.CTRL.ENABLE) == 0x6u)
+        owner_.HW_EXC_STS |= 1u << (instance_ - 1u);  // instance 0 is the SW app
+    owner_.m_intr_hw_inst_exc = true;
+    owner_.intr_update_event.notify(SC_ZERO_TIME);
 }
 
 csrng_model::genbits_handler::genbits_handler(csrng_model& owner)

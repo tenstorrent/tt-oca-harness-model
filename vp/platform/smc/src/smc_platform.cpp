@@ -9,9 +9,11 @@
 #include <systemc>
 #include <tlm.h>
 
+#include <array>
 #include <cstdint>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace smc {
@@ -34,7 +36,7 @@ static constexpr uint64_t A_DMA          = 0xC003'8000ULL;  // dma_cfg default b
 
 // Phase-1 RTL-aligned peripheral bases (tt-oca-harness smc.rdl / smc_top).
 static constexpr uint64_t A_RESET        = 0xC000'2000ULL;
-static constexpr uint64_t A_MISC_WRAP    = 0xC000'2800ULL;  // named stub
+static constexpr uint64_t A_MISC_WRAP    = 0xC000'D000ULL;  // named stub
 static constexpr uint64_t A_GPIO_INTF    = 0xC000'3000ULL;  // named stub (was pll)
 static constexpr uint64_t A_AVSBUS       = 0xC000'4000ULL;
 static constexpr uint64_t A_I2C0         = 0xC000'5000ULL;  // RTL smc_i2c_wrap
@@ -45,22 +47,36 @@ static constexpr uint64_t A_UART0_16550  = 0xC000'6100ULL;
 static constexpr uint64_t A_UART_STRIDE  = 0x400ULL;
 static constexpr uint64_t A_UART_WIN     = 0x100ULL;        // uart::WINDOW_SIZE
 static constexpr uint64_t A_STRAPS       = 0xC040'3000ULL;  // straps.rdl
-static constexpr uint64_t A_EFUSE_MAP    = 0xC000'7000ULL;  // named stub
-static constexpr uint64_t A_EFUSE_CTRL   = 0xC000'8000ULL;  // named stub
+// smc_efuse_wrap @ 0xC000_7000: interface ctrl at +0x0, fuse map at +0x800.
+static constexpr uint64_t A_EFUSE_CTRL   = 0xC000'7000ULL;  // named stub
+static constexpr uint64_t A_EFUSE_MAP    = 0xC000'7800ULL;  // named stub
 static constexpr uint64_t A_TELEMETRY    = 0xC000'9000ULL;  // RTL telemetry_receiver_wrap
 static constexpr uint64_t A_SYSTEM_TIMER_OCTS = 0xC000'A000ULL;
 static constexpr uint64_t A_DTP_CTRL     = 0xC000'B000ULL;  // named stub
-// AOU CSRs: D1=A VP-only park (not in smc_top); window 0x80.
-static constexpr uint64_t A_AOU          = 0xC000'C000ULL;
+static constexpr uint64_t A_PWM          = 0xC000'C000ULL;  // wrap: pwm @0x0, pwm_ctrl @0x800
+static constexpr uint64_t PWM_WINDOW     = 0x804ULL;        // SMC_TOP_SMC_PWM_SIZE
+// AOU CSRs: VP-only park (not in smc_top); window 0x80.
+static constexpr uint64_t A_AOU          = 0xC000'E000ULL;
 static constexpr uint64_t A_I3C          = 0xC003'A000ULL;  // RTL oca_i3c_wrap_0
 static constexpr uint64_t A_PLL_WRAP     = 0xC040'2000ULL;  // smc_external + 0x2000
 static constexpr uint64_t A_PVT_WRAP     = 0xC040'5C00ULL;  // smc_external + 0x5C00
 static constexpr uint64_t A_PERIPH_MAIN_LO = 0xC000'2000ULL;
-static constexpr uint64_t A_PERIPH_MAIN_HI = 0xC000'E800ULL;  // Phase 2 → 0xB800
+static constexpr uint64_t A_PERIPH_MAIN_HI = 0xC000'E000ULL;
 static constexpr uint64_t A_PERIPH_EXT_LO  = 0xC040'0000ULL;
 static constexpr uint64_t A_PERIPH_EXT_HI  = 0xC080'0000ULL;
-static constexpr uint64_t A_NDM_RESET      = 0xC000'2A00ULL;
-static constexpr uint64_t A_DFX_CTRL       = 0xC000'B800ULL;
+static constexpr uint64_t A_NDM_RESET      = 0xC000'D200ULL;
+static constexpr uint64_t A_DFX_CTRL       = 0xC001'7000ULL;
+
+// pwm.rdl reset values that are not zero: REGWEN, CFG (CLK_DIV 0x8000,
+// DC_RESN 7) and DUTY_CYCLE[0..3] (A = B = 0x7FFF).
+static constexpr std::array<std::pair<uint64_t, uint32_t>, 6> PWM_RESET_VALUES{{
+    {0x04, 0x00000001u},
+    {0x08, 0x38008000u},
+    {0x24, 0x7FFF7FFFu},
+    {0x28, 0x7FFF7FFFu},
+    {0x2C, 0x7FFF7FFFu},
+    {0x30, 0x7FFF7FFFu},
+}};
 
 // Stub identity tokens at offset 0 (map-coherence / decode checks).
 static constexpr uint32_t STUB_MAGIC_GPIO      = 0x4750494Fu;
@@ -112,6 +128,10 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
     , captured_straps_p_("captured_straps", uint64_t{0},
           "Captured GPIO strap word driven into reset_unit and the straps "
           "addrmap at smc_external + 0x3000.")
+    , isolate_req_ack_p_("isolate_req_ack", uint32_t{0},
+          "Per-subsystem isolation acknowledge word driven into reset_unit "
+          "isolate_req_ack_i. 0 leaves the isolation sequence on its full "
+          "timeout; set the bits enabled in ISOLATE_REQ_SMCEN_REG to end it early.")
     , tel_inject_enable_p_("tel_inject_enable", false,
           "Test-only: if true, push one ATB message into a telemetry receiver "
           "at elaboration.")
@@ -164,7 +184,8 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
     sig_wdt_second.write(false);
     sig_rst_cool.write(true);
     sig_isolate.write(false);
-    sig_flr.write(false);
+    sig_isolate_trigger.write(false);
+    sig_isolate_ack.write(isolate_req_ack_p_.get_value());
     sig_ss_complete.write(0xFFFFFFFFu);
     sig_straps.write(captured_straps_p_.get_value());
 
@@ -338,15 +359,16 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
     periph_router.add_route(11, A_PVT_WRAP, 0x1000, "pvt_wrap");
     periph_router.add_route(12, A_PLL_WRAP, 0x1000, "pll_wrap");
     periph_router.add_route(13, A_AVSBUS,   0x1000, "avsbus");
-    // AOU CSRs: D1=A VP-only park at 0xC000_C000 (window 0x80).
+    // AOU CSRs: VP-only park at 0xC000_E000 (window 0x80).
     periph_router.add_route(14, A_AOU,      0x80,   "aou");
     periph_router.add_route(15, A_SYSTEM_TIMER_OCTS, 0x1000, "octs_system_timer");
     periph_router.add_route(27, A_NDM_RESET, 0x0C, "ndm_reset_stub");
     periph_router.add_route(17, A_MISC_WRAP,  0x800,  "misc_wrap_stub");
-    periph_router.add_route(18, A_EFUSE_MAP,  0x1000, "efuse_map_stub");
-    periph_router.add_route(19, A_EFUSE_CTRL, 0x1000, "efuse_ctrl_stub");
+    periph_router.add_route(18, A_EFUSE_MAP,  0x800,  "efuse_map_stub");
+    periph_router.add_route(19, A_EFUSE_CTRL, 0x800,  "efuse_ctrl_stub");
     periph_router.add_route(20, A_DTP_CTRL,   0x800,  "dtp_ctrl_stub");
     periph_router.add_route(28, A_DFX_CTRL,   0x18,   "dfx_ctrl_stub");
+    periph_router.add_route(29, A_PWM,        PWM_WINDOW, "pwm_stub");
     // Catch-alls (largest windows, checked last) -> periph_misc stub.
     periph_router.add_route(16, A_PERIPH_MAIN_LO, A_PERIPH_MAIN_HI - A_PERIPH_MAIN_LO, "periph_main_misc");
     periph_router.add_route(16, A_PERIPH_EXT_LO,  A_PERIPH_EXT_HI  - A_PERIPH_EXT_LO,  "periph_ext_misc");
@@ -405,6 +427,11 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
     periph_router.out[20].bind(stub_dtp_ctrl.reg_socket);
     stub_dtp_ctrl.set_reset_value(0, STUB_MAGIC_DTP);
     periph_router.out[28].bind(stub_dfx_ctrl.reg_socket);
+    // DFX_CTRL is decoded by the fabric to to_dft_csr (see stub_dft below), so
+    // the periph route 28 stub never sees it; its 0x113 reset value moved there.
+    periph_router.out[29].bind(stub_pwm.reg_socket);
+    for (const auto& [off, value] : PWM_RESET_VALUES)
+        stub_pwm.set_reset_value(off, value);
 
     // AOU: CSRs on the SMC periph bus; AXI hop is the D2D data path
     // (tt-oca-hw: AoU on SMU smu_axi_in/out == xbar ext_in/ext_out).
@@ -469,18 +496,17 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
         }
     }
 
-    // -- DMA + memory_zeroer (data-accelerator CSR + DMA paths) ------------
-    // CSR path: fabric's 64-bit `to_data_accel_ctrl` initiator is a single-
-    // bind socket, but both DMA and memory_zeroer live in the RTL's shared
-    // 0xC003_8000..0xC0040000 data-accelerator CSR window, so they fan out
-    // through a shared 2-entry addr_router that rebases each absolute window
-    // down to the IP's 0-based register offsets (and adapts 64->32).
+    // -- DMA + memory_zeroer (CSR + DMA paths) -----------------------------
+    // CSR path: the DMA sits on the fabric's data-accelerator port and the
+    // zeroer on its internal CSR crossbar; each addr_router rebases the
+    // absolute window down to the IP's 0-based register offsets.
     fabric.to_data_accel_ctrl.bind(daccel_router.tgt);
-    daccel_router.add_route(0, memory_zeroer_cfg::DEFAULT_BASE_ADDR,
+    daccel_router.add_route(0, A_DMA, dma_cfg::WINDOW_SIZE, "dma");
+    daccel_router.out[0].bind(dma_.reg_socket);
+    fabric.to_zeroer_ctrl.bind(zeroer_router.tgt);
+    zeroer_router.add_route(0, memory_zeroer_cfg::DEFAULT_BASE_ADDR,
                             memory_zeroer_cfg::WINDOW_SIZE, "memory_zeroer");
-    daccel_router.out[0].bind(zeroer.reg_socket);
-    daccel_router.add_route(1, A_DMA, dma_cfg::WINDOW_SIZE, "dma");
-    daccel_router.out[1].bind(dma_.reg_socket);
+    zeroer_router.out[0].bind(zeroer.reg_socket);
     // DMA path: both smc_dma and the memory_zeroer DMA master drive the fabric's
     // multi-bind 64-bit `data_accel_in` target with absolute addresses the fabric
     // re-decodes; the width adapter is verbatim (no rebase) because addresses
@@ -516,7 +542,8 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
     reset.smc_wdt_second_timeout_i.bind(sig_wdt_second);
     reset.rst_cool_ni            .bind(sig_rst_cool);
     reset.isolate_req_pin_i      .bind(sig_isolate);
-    reset.cfg_flr_pf_active_i    .bind(sig_flr);
+    reset.isolate_sequence_trigger_i.bind(sig_isolate_trigger);
+    reset.isolate_req_ack_i      .bind(sig_isolate_ack);
     reset.ss_reset_complete_i    .bind(sig_ss_complete);
     reset.captured_straps_i      .bind(sig_straps);
     straps_.captured_straps_i    .bind(sig_straps);
@@ -664,6 +691,7 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
         stub_efuse_ctrl.irq_o.bind(stub_irq_sig[s++]);
         stub_dtp_ctrl.irq_o.bind(stub_irq_sig[s++]);
         stub_dfx_ctrl.irq_o.bind(stub_irq_sig[s++]);
+        stub_pwm.irq_o.bind(stub_irq_sig[s++]);
         stub_cluster_ctrl.irq_o.bind(stub_irq_sig[s++]);
         stub_ifetch.irq_o.bind(stub_irq_sig[s++]);
         stub_data.irq_o.bind(stub_irq_sig[s++]);

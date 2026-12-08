@@ -239,8 +239,13 @@ void smc_fabric::bt_internal(tlm::tlm_generic_payload& trans,
                               const char*               ingress)
 {
     const uint64_t orig = trans.get_address();
-    uint64_t addr = apply_alias_remap(orig,
-                                      trans.get_extension<smc_axi_extension>());
+    auto* ext = trans.get_extension<smc_axi_extension>();
+    if (ext) {
+        ext->set_fetch(false);
+        ext->set_secure(true);
+        ext->set_priv(true);
+    }
+    uint64_t addr = apply_alias_remap(orig, ext);
     trans.set_address(addr);
 
     const bool local = is_local(addr);
@@ -426,6 +431,16 @@ void smc_fabric::route_local(tlm::tlm_generic_payload& trans,
         return;
     }
 
+    // --- Memory zeroer CSRs (forwarded downstream) ---
+    if (a >= ZEROER_CTRL_BASE && a < ZEROER_CTRL_END) {
+        SIM_LOG_TRACE(this,
+            "route_local " << tlm_cmd_str(trans) << " addr=0x" << std::hex << a
+            << " -> to_zeroer_ctrl");
+        to_zeroer_ctrl->b_transport(trans, delay);
+        delay += sc_core::sc_time(cfg_.reg_access_ns, sc_core::SC_NS);
+        return;
+    }
+
     // --- SMC base config window (fabric global CSRs) ---
     if (a >= SMC_BASE_CONFIG_BASE && a < SMC_BASE_CONFIG_END) {
         SIM_LOG_TRACE(this,
@@ -534,16 +549,19 @@ void smc_fabric::route_local(tlm::tlm_generic_payload& trans,
 // route_outbound — M-mode/Xvisor remap → outbound filter → output_axi
 // ---------------------------------------------------------------------------
 
+namespace {
+bool addr_bit55(uint64_t addr) { return ((addr >> 55) & 1u) != 0u; }
+} // namespace
+
 void smc_fabric::route_outbound(tlm::tlm_generic_payload& trans,
                                  sc_core::sc_time&         delay)
 {
     auto*   ext    = trans.get_extension<smc_axi_extension>();
     uint8_t src_id = ext ? static_cast<uint8_t>(ext->source_id & 0xFu)
                          : SMC_SRC_ID;
-    bool    ns     = ext ? ((ext->prot >> 1) & 1u) != 0u : false;
-
     uint64_t addr = trans.get_address();
     const char* path = "plain";
+    bool    ns     = !addr_bit55(addr);
 
     SIM_LOG_TRACE(this,
         "route_outbound " << tlm_cmd_str(trans)
@@ -557,11 +575,13 @@ void smc_fabric::route_outbound(tlm::tlm_generic_payload& trans,
             path = "mmode";
             addr = apply_output_remap(addr, mmode_regions_,
                                       MMODE_REMAP_START, MMODE_SRC_ID, ext);
+            ns = !addr_bit55(addr);
             break;
         case outbound_path::xvisor:
             path = "xvisor";
             addr = apply_output_remap(addr, xvisor_regions_,
                                       XVISOR_REMAP_START, OTHERS_SRC_ID, ext);
+            ns = true;
             break;
         case outbound_path::plain:
         default:
@@ -577,7 +597,10 @@ void smc_fabric::route_outbound(tlm::tlm_generic_payload& trans,
     // bypass (no_addr_remap=true): address and source_id pass through unchanged.
 
     // Refresh src_id from extension after any remap overwrote it.
-    if (ext) src_id = static_cast<uint8_t>(ext->source_id & 0xFu);
+    if (ext) {
+        src_id = static_cast<uint8_t>(ext->source_id & 0xFu);
+        ext->set_secure(!ns);
+    }
 
     if (!outbound_filter_allow(addr, src_id, ns, trans.is_write())) {
         SIM_LOG_DEBUG(this,
@@ -717,7 +740,7 @@ smc_fabric::local_decode(uint32_t a)
         (a >= FRONT_CLINT_BEU_BASE && a < FRONT_CLINT_BEU_END))
         return &to_front_port;
 
-    if (a >= DACCEL_DMA_ZEROER_BASE && a < DACCEL_DMA_ZEROER_END)
+    if (a >= DACCEL_DMA_BASE && a < DACCEL_DMA_END)
         return &to_data_accel_ctrl;
 
     if (a >= DFD_REGS_BASE && a < DFD_REGS_END)

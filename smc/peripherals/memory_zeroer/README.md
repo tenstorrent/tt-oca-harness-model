@@ -19,7 +19,7 @@ Authoritative sources:
 
 - `axi_zeroer_ctrl.rdl` — register map (`DEST_ADDR` / `SIZE` / `CTRL_STATUS`)
 - `systemC_models_for_reference/AXI_zeroer` — Virtualizer functional model
-- `smc/doc/systemc_tlm2_integration_guide.adoc` — window `0xC003_8200`, size
+- `smc/doc/systemc_tlm2_integration_guide.adoc` — window `0xC001_1000`, size
   `0x18`, internal interrupt 3
 
 ---

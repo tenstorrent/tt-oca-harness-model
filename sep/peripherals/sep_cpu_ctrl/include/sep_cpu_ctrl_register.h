@@ -1111,7 +1111,7 @@ class PERIPH_BUS_ERR_STATUS_type : public regmodel::Reg<N>
     using typename regmodel::Reg<N>::memory_type;
     typedef typename regmodel::Word<N>::wordtype DT;
     PERIPH_BUS_ERR_STATUS_type(std::string reg_name, memory_type &memory, unsigned int offset):
-      regmodel::Reg<N>(reg_name, memory, offset, 0x7F, 0x0, 0x0),
+      regmodel::Reg<N>(reg_name, memory, offset, 0xFF, 0x0, 0x0),
       aes(reg_name + ".aes", *this, 0, 1),
       hmac(reg_name + ".hmac", *this, 1, 1),
       kmac(reg_name + ".kmac", *this, 2, 1),
@@ -1119,7 +1119,8 @@ class PERIPH_BUS_ERR_STATUS_type : public regmodel::Reg<N>
       csrng(reg_name + ".csrng", *this, 4, 1),
       edn(reg_name + ".edn", *this, 5, 1),
       wdt(reg_name + ".wdt", *this, 6, 1),
-      Reserved0(reg_name + ".Reserved0", *this, 7, 57)
+      spi(reg_name + ".spi", *this, 7, 1),
+      Reserved0(reg_name + ".Reserved0", *this, 8, 56)
     {
       this->set_read_write_restrictions(memory);
     }
@@ -1141,6 +1142,7 @@ class PERIPH_BUS_ERR_STATUS_type : public regmodel::Reg<N>
     regmodel::Bitfield<N> csrng;
     regmodel::Bitfield<N> edn;
     regmodel::Bitfield<N> wdt;
+    regmodel::Bitfield<N> spi;
     regmodel::Bitfield<N> Reserved0;
 };
 
@@ -1151,7 +1153,7 @@ class PERIPH_BUS_ERR_CLEAR_type : public regmodel::Reg<N>
     using typename regmodel::Reg<N>::memory_type;
     typedef typename regmodel::Word<N>::wordtype DT;
     PERIPH_BUS_ERR_CLEAR_type(std::string reg_name, memory_type &memory, unsigned int offset):
-      regmodel::Reg<N>(reg_name, memory, offset, 0x0, 0x7F, 0x0),
+      regmodel::Reg<N>(reg_name, memory, offset, 0x0, 0xFF, 0x0),
       aes(reg_name + ".aes", *this, 0, 1),
       hmac(reg_name + ".hmac", *this, 1, 1),
       kmac(reg_name + ".kmac", *this, 2, 1),
@@ -1159,7 +1161,8 @@ class PERIPH_BUS_ERR_CLEAR_type : public regmodel::Reg<N>
       csrng(reg_name + ".csrng", *this, 4, 1),
       edn(reg_name + ".edn", *this, 5, 1),
       wdt(reg_name + ".wdt", *this, 6, 1),
-      Reserved0(reg_name + ".Reserved0", *this, 7, 57)
+      spi(reg_name + ".spi", *this, 7, 1),
+      Reserved0(reg_name + ".Reserved0", *this, 8, 56)
     {
       this->set_read_write_restrictions(memory);
     }
@@ -1181,6 +1184,7 @@ class PERIPH_BUS_ERR_CLEAR_type : public regmodel::Reg<N>
     regmodel::Bitfield<N> csrng;
     regmodel::Bitfield<N> edn;
     regmodel::Bitfield<N> wdt;
+    regmodel::Bitfield<N> spi;
     regmodel::Bitfield<N> Reserved0;
 };
 

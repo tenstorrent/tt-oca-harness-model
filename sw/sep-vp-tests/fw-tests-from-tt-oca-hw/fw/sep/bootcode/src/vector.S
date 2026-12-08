@@ -51,7 +51,7 @@
 
 /* Current SMC DFX/MBIST interface, relative to the SEP SMC window. */
 .equ SEP_SMC_GLOBAL_BASE,       0x40000000
-.equ SMC_DFX_CTRL_STATUS_SMU,   SEP_SMC_GLOBAL_BASE + 0xB800
+.equ SMC_DFX_CTRL_STATUS_SMU,   SEP_SMC_GLOBAL_BASE + 0x17000
 .equ SMC_SCRATCH_MBIST_FAIL,    SEP_SMC_GLOBAL_BASE + 0x39080 + (10 * 8)
 .equ DFT_MEM_REPAIR_SUCCESS,    (1 << 1)
 .equ DFT_MBIST_DONE,            (1 << 4)

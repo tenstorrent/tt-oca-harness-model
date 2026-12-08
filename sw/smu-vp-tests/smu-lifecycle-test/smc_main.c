@@ -10,7 +10,7 @@
 
 extern int printf(const char *fmt, ...);
 
-#define SMC_LC_STATE  0xC000290CULL /* misc_wrap + chip_config 0x100 + LC_STATE 0xC */
+#define SMC_LC_STATE  (SMC_MISC_WRAP_BASE + 0x10CULL) /* chip_config 0x100 + LC_STATE 0xC */
 #define LC_TEST_DEV   0xF0u
 
 int main(void)

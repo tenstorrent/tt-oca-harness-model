@@ -46,7 +46,7 @@ forwarded.
 |`sys_axi_in` |TLM 64-bit target |`fwd_sys_` from `sys_axi_in`
 |`sep_axi_in` |TLM 64-bit target |`fwd_sep_` from `sep_axi_in`
 |`to_front_port` |TLM 64-bit initiator |`front_port_router` (WDT, bootrom, SPM, PLIC, CLINT, BEU)
-|`to_data_accel_ctrl` |TLM 64-bit initiator |`daccel_router` (DMA + zeroer CSRs)
+|`to_data_accel_ctrl` |TLM 64-bit initiator |`daccel_router` (DMA CSRs)
 |`to_periph` |TLM 64-bit initiator |`periph_router`
 |`to_dfd_apb` |TLM 64-bit initiator |DFD stub
 |`to_cpu_ctrl` |TLM 64-bit initiator |CPU-control stub (base-config subset is internal)
@@ -54,6 +54,7 @@ forwarded.
 |`to_inbound_filter_ctrl` / `to_outbound_filter_ctrl` |TLM 64-bit initiator |stubs; tables handled internally
 |`to_mailbox` |TLM 64-bit initiator |mailbox stub
 |`to_dft_csr` |TLM 64-bit initiator |DFT stub
+|`to_zeroer_ctrl` |TLM 64-bit initiator |`zeroer_router` (memory_zeroer CSRs)
 |`output_axi` |TLM 64-bit initiator |re-exported at the platform boundary
 |`rst_n_i` |`sc_in<bool>` |platform `rst_n_sig`
 |`axi_hang_irq_o` |`sc_out<bool>` |combined PLIC source ID 287
@@ -70,7 +71,8 @@ forwarded.
 
 `route_local` intercepts remap/filter/base-config windows internally,
 then `local_decode` picks `to_front_port`, `to_periph`,
-`to_data_accel_ctrl`, `to_dfd_apb`, `to_mailbox`, or `to_dft_csr`.
+`to_data_accel_ctrl`, `to_dfd_apb`, `to_mailbox`, `to_dft_csr`, or
+`to_zeroer_ctrl`.
 PLIC/CLINT/BEU windows sit above the 16 MB demux; internal masters
 reach them only via the global alias (or not at all — `smc-vp` binds
 `cluster.data` straight to `front_port_router`). Absolute ranges live
@@ -157,6 +159,14 @@ On the outbound path the fabric overwrites `source_id`
 overwrite `axi_cache`. Filters read `source_id` and `prot[1]` (NS). Other
 extension fields pass through.
 
+Every internal master (JTAG, MMIO, data accelerator, log) enters with data,
+secure, privileged protection (`prot[2:0] = 0b101`) regardless of what the
+initiator drove. The outbound path then sets NS (`prot[1]`) before the filter
+sees it: the Xvisor remap always sets it, and the M-mode remap and the direct
+path (including `no_addr_remap`) set it to the inverse of bit 55 of the
+outgoing address. The SEP and system inputs leave the initiator's protection
+unchanged.
+
 ====== Modeling gaps versus RTL
 
 * No cycle-accurate crossbar arbitration, ID-width conversion, or clock
@@ -167,4 +177,5 @@ extension fields pass through.
 * Unmodelled offsets in the `smc_base_config` window are RAZ/WI rather
   than forwarded to `to_cpu_ctrl` (the platform splits that window).
 * Mailbox, DFD, and DFT are stubs on `smc-vp`.
-* AOU park decode (`to_periph`) is a VP-only window.
+* AOU park decode (`to_periph`) at `0xC000_E000` is a VP-only window. The
+  `smc_pwm` window at `0xC000_C000` (size `0x804`) is an RTL range.

@@ -5,12 +5,14 @@
  * @brief SEP eFuse OTP Controller — register type definitions (regmodel format)
  *
  * Three MMIO register spaces (physical base 0x10930000):
- *   SEP_EFUSE_MAP          0x000–0x3FC  Shadow registers (fuse content)
- *   EFUSE_INTERFACE_CTRL   0x400–0x418  Raw OTP interface control
- *   EFUSE_MMR              0x500–0x56C  Token input / match result registers
+ *   EFUSE_INTERFACE_CTRL   0x000–0x018  Raw OTP interface control
+ *   EFUSE_MMR              0x400–0x46C  Token input / match result registers
+ *   SEP_EFUSE_MAP          0x800–0xBFC  Shadow registers (fuse content)
  *
  * Register offsets match harness PeakRDL:
  *   hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl
+ * and the block bases match the sep_efuse_wrap addrmap
+ * (SEP_TOP_SEP_EFUSE_WRAP_*_BASE_ADDR in sep_addr.h).
  * Base address deferred to VP integration time.
  */
 
@@ -22,90 +24,100 @@
 namespace sep_efuse {
 
 // ============================================================================
-// SEP_EFUSE_MAP register offsets  (physical base 0x10930000)
+// Block bases within the sep_efuse window
+// ============================================================================
+static constexpr unsigned int EFUSE_INTERFACE_CTRL_BASE = 0x000;
+static constexpr unsigned int EFUSE_MMR_BASE            = 0x400;
+static constexpr unsigned int SEP_EFUSE_MAP_BASE        = 0x800;
+
+// ============================================================================
+// SEP_EFUSE_MAP register offsets
 // ============================================================================
 // 96-bit LOCK field is LOCKS (64-bit @0x0) + LOCKS_SPARE (32-bit @0x8).
-static constexpr unsigned int LOCKS_LO_OFFSET               = 0x000;
-static constexpr unsigned int LOCKS_HI_OFFSET               = 0x004;
-static constexpr unsigned int LOCKS_SPARE_OFFSET            = 0x008;
-static constexpr unsigned int LC_STATE_OFFSET               = 0x00C;
-static constexpr unsigned int SBOOT_DIS_OFFSET              = 0x010;
-static constexpr unsigned int TRANSIENT_RMA_EN_OFFSET       = 0x014;
-static constexpr unsigned int SIP_DIS_LO_OFFSET             = 0x018;
-static constexpr unsigned int SIP_DIS_HI_OFFSET             = 0x01C;
-static constexpr unsigned int SYS_DIS_LO_OFFSET             = 0x020;
-static constexpr unsigned int SYS_DIS_HI_OFFSET             = 0x024;
-static constexpr unsigned int RMA_SIP_TOKEN_OFFSET          = 0x028; ///< [8] × 4 bytes each
-static constexpr unsigned int RMA_CHIPLET_TOKEN_OFFSET      = 0x048; ///< [8] × 4 bytes each
-static constexpr unsigned int CLASS_KEY_OFFSET              = 0x068; ///< [8] × 4 bytes each
-static constexpr unsigned int CHIPLET_PUBK_REVOKE_OFFSET    = 0x088;
-static constexpr unsigned int BL1_VERSION_OFFSET            = 0x08C; ///< [8] × 4 bytes each
-static constexpr unsigned int BL2_VERSION_OFFSET            = 0x0AC; ///< [8] × 4 bytes each
-static constexpr unsigned int CHIPLET_UID_OFFSET            = 0x0CC; ///< [8] × 4 bytes each
-static constexpr unsigned int SIP_PUBK_HASH0_OFFSET         = 0x0EC; ///< [8] × 4 bytes each
-static constexpr unsigned int SIP_UID_OFFSET                = 0x10C; ///< [8] × 4 bytes each
-static constexpr unsigned int SYS_PUBK_HASH_OFFSET          = 0x12C; ///< [8] × 4 bytes each
-static constexpr unsigned int SYS_UID_OFFSET                = 0x14C; ///< [8] × 4 bytes each
-static constexpr unsigned int STATUS_RPT_OFFSET             = 0x16C;
-static constexpr unsigned int SEP_ROM_CTRL_OFFSET           = 0x170;
-static constexpr unsigned int SYSCLK_FREQ_MHZ_OFFSET        = 0x174;
-static constexpr unsigned int CHIPLET_PUBK_HASH0_OFFSET     = 0x178; ///< [8]
-static constexpr unsigned int CHIPLET_PUBK_HASH1_OFFSET     = 0x198; ///< [8]
-static constexpr unsigned int REQUIRED_SIGNERS_OFFSET       = 0x1B8;
-static constexpr unsigned int REQUIRED_ALGS_OFFSET          = 0x1BC;
-static constexpr unsigned int CHIPLET_PUBK_PQC_HASH0_OFFSET = 0x1C0; ///< [8]
-static constexpr unsigned int CHIPLET_PUBK_PQC_HASH1_OFFSET = 0x1E0; ///< [8]
-static constexpr unsigned int SIP_PUBK_PQC_HASH0_OFFSET     = 0x200; ///< [8]
-static constexpr unsigned int SYS_PUBK_PQC_HASH_OFFSET      = 0x220; ///< [8]
-static constexpr unsigned int SIP_PUBK_HASH1_OFFSET         = 0x240; ///< [8]
-static constexpr unsigned int SIP_PUBK_PQC_HASH1_OFFSET     = 0x260; ///< [8]
-static constexpr unsigned int SEP_CHIPLET_ID_OFFSET         = 0x280; ///< [8]
-static constexpr unsigned int SEP_SIP_ID_OFFSET             = 0x2A0; ///< [8]
-static constexpr unsigned int SEP_SYS_ID_OFFSET             = 0x2C0; ///< [8]
-static constexpr unsigned int SPARE0_OFFSET                 = 0x2E0; ///< [8]
-static constexpr unsigned int SPARE1_OFFSET                 = 0x300; ///< [8]
-static constexpr unsigned int SPARE2_OFFSET                 = 0x320; ///< [8]
-static constexpr unsigned int SPARE3_OFFSET                 = 0x340; ///< [8]
-static constexpr unsigned int SPARE4_OFFSET                 = 0x360; ///< [8]
-static constexpr unsigned int SPARE5_OFFSET                 = 0x380; ///< [8]
-static constexpr unsigned int SPARE6_OFFSET                 = 0x3A0; ///< [8]
-static constexpr unsigned int SPARE7_OFFSET                 = 0x3C0; ///< [8]
-static constexpr unsigned int SPARE8_OFFSET                 = 0x3E0; ///< [8]
+static constexpr unsigned int LOCKS_LO_OFFSET               = SEP_EFUSE_MAP_BASE + 0x000;
+static constexpr unsigned int LOCKS_HI_OFFSET               = SEP_EFUSE_MAP_BASE + 0x004;
+static constexpr unsigned int LOCKS_SPARE_OFFSET            = SEP_EFUSE_MAP_BASE + 0x008;
+static constexpr unsigned int LC_STATE_OFFSET               = SEP_EFUSE_MAP_BASE + 0x00C;
+static constexpr unsigned int SBOOT_DIS_OFFSET              = SEP_EFUSE_MAP_BASE + 0x010;
+static constexpr unsigned int TRANSIENT_RMA_EN_OFFSET       = SEP_EFUSE_MAP_BASE + 0x014;
+static constexpr unsigned int SIP_DIS_LO_OFFSET             = SEP_EFUSE_MAP_BASE + 0x018;
+static constexpr unsigned int SIP_DIS_HI_OFFSET             = SEP_EFUSE_MAP_BASE + 0x01C;
+static constexpr unsigned int SYS_DIS_LO_OFFSET             = SEP_EFUSE_MAP_BASE + 0x020;
+static constexpr unsigned int SYS_DIS_HI_OFFSET             = SEP_EFUSE_MAP_BASE + 0x024;
+static constexpr unsigned int RMA_SIP_TOKEN_OFFSET          = SEP_EFUSE_MAP_BASE + 0x028; ///< [8] × 4 bytes each
+static constexpr unsigned int RMA_CHIPLET_TOKEN_OFFSET      = SEP_EFUSE_MAP_BASE + 0x048; ///< [8] × 4 bytes each
+static constexpr unsigned int CLASS_KEY_OFFSET              = SEP_EFUSE_MAP_BASE + 0x068; ///< [8] × 4 bytes each
+static constexpr unsigned int CHIPLET_PUBK_REVOKE_OFFSET    = SEP_EFUSE_MAP_BASE + 0x088;
+static constexpr unsigned int BL1_VERSION_OFFSET            = SEP_EFUSE_MAP_BASE + 0x08C; ///< [8] × 4 bytes each
+static constexpr unsigned int BL2_VERSION_OFFSET            = SEP_EFUSE_MAP_BASE + 0x0AC; ///< [8] × 4 bytes each
+static constexpr unsigned int CHIPLET_UID_OFFSET            = SEP_EFUSE_MAP_BASE + 0x0CC; ///< [8] × 4 bytes each
+static constexpr unsigned int SIP_PUBK_HASH0_OFFSET         = SEP_EFUSE_MAP_BASE + 0x0EC; ///< [8] × 4 bytes each
+static constexpr unsigned int SIP_UID_OFFSET                = SEP_EFUSE_MAP_BASE + 0x10C; ///< [8] × 4 bytes each
+static constexpr unsigned int SYS_PUBK_HASH_OFFSET          = SEP_EFUSE_MAP_BASE + 0x12C; ///< [8] × 4 bytes each
+static constexpr unsigned int SYS_UID_OFFSET                = SEP_EFUSE_MAP_BASE + 0x14C; ///< [8] × 4 bytes each
+static constexpr unsigned int STATUS_RPT_OFFSET             = SEP_EFUSE_MAP_BASE + 0x16C;
+static constexpr unsigned int SEP_ROM_CTRL_OFFSET           = SEP_EFUSE_MAP_BASE + 0x170;
+static constexpr unsigned int SYSCLK_FREQ_MHZ_OFFSET        = SEP_EFUSE_MAP_BASE + 0x174;
+static constexpr unsigned int CHIPLET_PUBK_HASH0_OFFSET     = SEP_EFUSE_MAP_BASE + 0x178; ///< [8]
+static constexpr unsigned int CHIPLET_PUBK_HASH1_OFFSET     = SEP_EFUSE_MAP_BASE + 0x198; ///< [8]
+static constexpr unsigned int REQUIRED_SIGNERS_OFFSET       = SEP_EFUSE_MAP_BASE + 0x1B8;
+static constexpr unsigned int REQUIRED_ALGS_OFFSET          = SEP_EFUSE_MAP_BASE + 0x1BC;
+static constexpr unsigned int CHIPLET_PUBK_PQC_HASH0_OFFSET = SEP_EFUSE_MAP_BASE + 0x1C0; ///< [8]
+static constexpr unsigned int CHIPLET_PUBK_PQC_HASH1_OFFSET = SEP_EFUSE_MAP_BASE + 0x1E0; ///< [8]
+static constexpr unsigned int SIP_PUBK_PQC_HASH0_OFFSET     = SEP_EFUSE_MAP_BASE + 0x200; ///< [8]
+static constexpr unsigned int SYS_PUBK_PQC_HASH_OFFSET      = SEP_EFUSE_MAP_BASE + 0x220; ///< [8]
+static constexpr unsigned int SIP_PUBK_HASH1_OFFSET         = SEP_EFUSE_MAP_BASE + 0x240; ///< [8]
+static constexpr unsigned int SIP_PUBK_PQC_HASH1_OFFSET     = SEP_EFUSE_MAP_BASE + 0x260; ///< [8]
+static constexpr unsigned int SEP_CHIPLET_ID_OFFSET         = SEP_EFUSE_MAP_BASE + 0x280; ///< [8]
+static constexpr unsigned int SEP_SIP_ID_OFFSET             = SEP_EFUSE_MAP_BASE + 0x2A0; ///< [8]
+static constexpr unsigned int SEP_SYS_ID_OFFSET             = SEP_EFUSE_MAP_BASE + 0x2C0; ///< [8]
+static constexpr unsigned int SPARE0_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x2E0; ///< [8]
+static constexpr unsigned int SPARE1_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x300; ///< [8]
+static constexpr unsigned int SPARE2_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x320; ///< [8]
+static constexpr unsigned int SPARE3_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x340; ///< [8]
+static constexpr unsigned int SPARE4_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x360; ///< [8]
+static constexpr unsigned int SPARE5_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x380; ///< [8]
+static constexpr unsigned int SPARE6_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x3A0; ///< [8]
+static constexpr unsigned int SPARE7_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x3C0; ///< [8]
+static constexpr unsigned int SPARE8_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x3E0; ///< [8]
+
+/// Fuse-array word a shadow register mirrors: the shadow map and the array are the
+/// same 8192 bits, so the word is the register's offset within SEP_EFUSE_MAP / 4.
+constexpr unsigned int fuse_word(unsigned int offset) { return (offset - SEP_EFUSE_MAP_BASE) / 4u; }
 
 // ============================================================================
 // EFUSE_INTERFACE_CTRL register offsets
 // ============================================================================
-static constexpr unsigned int EFUSE_INTERFACE_CTRL_STATUS_OFFSET      = 0x400;
-static constexpr unsigned int EFUSE_PROGRAM_CTRL_OFFSET               = 0x404;
-static constexpr unsigned int EFUSE_READ_CTRL_OFFSET                  = 0x408;
-static constexpr unsigned int EFUSE_PROGRAM_INTERFACE_RD_DATA_OFFSET  = 0x40C;
-static constexpr unsigned int EFUSE_READ_INTERFACE_RD_DATA_OFFSET     = 0x410;
-static constexpr unsigned int EFUSE_READ_REQ_TIMEOUT_OFFSET           = 0x414;
-static constexpr unsigned int EFUSE_PROGRAM_REQ_TIMEOUT_OFFSET        = 0x418;
+static constexpr unsigned int EFUSE_INTERFACE_CTRL_STATUS_OFFSET      = EFUSE_INTERFACE_CTRL_BASE + 0x00;
+static constexpr unsigned int EFUSE_PROGRAM_CTRL_OFFSET               = EFUSE_INTERFACE_CTRL_BASE + 0x04;
+static constexpr unsigned int EFUSE_READ_CTRL_OFFSET                  = EFUSE_INTERFACE_CTRL_BASE + 0x08;
+static constexpr unsigned int EFUSE_PROGRAM_INTERFACE_RD_DATA_OFFSET  = EFUSE_INTERFACE_CTRL_BASE + 0x0C;
+static constexpr unsigned int EFUSE_READ_INTERFACE_RD_DATA_OFFSET     = EFUSE_INTERFACE_CTRL_BASE + 0x10;
+static constexpr unsigned int EFUSE_READ_REQ_TIMEOUT_OFFSET           = EFUSE_INTERFACE_CTRL_BASE + 0x14;
+static constexpr unsigned int EFUSE_PROGRAM_REQ_TIMEOUT_OFFSET        = EFUSE_INTERFACE_CTRL_BASE + 0x18;
 
 // ============================================================================
 // EFUSE_MMR register offsets
 // ============================================================================
-static constexpr unsigned int RMA_SIP_TOKEN_I_OFFSET          = 0x500; ///< [8] × 4 bytes each
-static constexpr unsigned int RMA_CHIPLET_TOKEN_I_OFFSET      = 0x520; ///< [8] × 4 bytes each
-static constexpr unsigned int SEC_DISABLE_TOKEN_I_OFFSET      = 0x540; ///< [8] × 4 bytes each
-static constexpr unsigned int TOKEN_EOP_OFFSET                = 0x560;
-static constexpr unsigned int RMA_SIP_TOKEN_MATCH_OFFSET      = 0x564;
-static constexpr unsigned int RMA_CHIPLET_TOKEN_MATCH_OFFSET  = 0x568;
-static constexpr unsigned int SEC_DISABLE_TOKEN_MATCH_OFFSET  = 0x56C;
+static constexpr unsigned int RMA_SIP_TOKEN_I_OFFSET          = EFUSE_MMR_BASE + 0x00; ///< [8] × 4 bytes each
+static constexpr unsigned int RMA_CHIPLET_TOKEN_I_OFFSET      = EFUSE_MMR_BASE + 0x20; ///< [8] × 4 bytes each
+static constexpr unsigned int SEC_DISABLE_TOKEN_I_OFFSET      = EFUSE_MMR_BASE + 0x40; ///< [8] × 4 bytes each
+static constexpr unsigned int TOKEN_EOP_OFFSET                = EFUSE_MMR_BASE + 0x60;
+static constexpr unsigned int RMA_SIP_TOKEN_MATCH_OFFSET      = EFUSE_MMR_BASE + 0x64;
+static constexpr unsigned int RMA_CHIPLET_TOKEN_MATCH_OFFSET  = EFUSE_MMR_BASE + 0x68;
+static constexpr unsigned int SEC_DISABLE_TOKEN_MATCH_OFFSET  = EFUSE_MMR_BASE + 0x6C;
 
 // ============================================================================
 // Window sizes
 //
 // The eFuse peripheral answers on two disjoint address windows, as it does in
-// silicon: efuse_interface_controller.sv decodes
-// [EFUSE_MAP_REG_MAP_BASE_ADDR : EFUSE_MMR_REG_MAP_END_ADDR] onto its internal
-// APB path and routes everything else on its slave to the shim's own AXI-Lite
-// port (fuse_bank_ctrl_req_o).  The two are separate windows in the register
-// map, not neighbours in one block: the shim lives in SEP_EXTERNAL while the
-// map, interface CSRs and MMR stay in the sep_efuse window.
+// silicon: efuse_interface_controller.sv decodes its CTRL, MMR and MAP windows
+// onto its internal APB path, and sep_efuse_wrapper.sv reaches the shim over
+// its own AXI-Lite port (efuse_bank_ctrl_req_o).  The two are separate windows
+// in the register map, not neighbours in one block: the shim lives in
+// SEP_EXTERNAL while the interface CSRs, MMR and map stay in the sep_efuse window.
 // ============================================================================
-static constexpr unsigned int EFUSE_WINDOW_SIZE      = 0x570; ///< map + interface ctrl + MMR
+static constexpr unsigned int EFUSE_WINDOW_SIZE      = SEP_EFUSE_MAP_BASE + 0x400; ///< interface ctrl + MMR + map
 static constexpr unsigned int SHIM_CTRL_WINDOW_SIZE  = 0x004; ///< SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_SIZE
 
 // ============================================================================
@@ -1181,9 +1193,9 @@ public:
 };
 
 /**
- * SEP_ROM_CTRL — SEP ROM Endianness and Swap Control
+ * SEP_ROM_CTRL — Reserved
  *
- * Read-only shadow; controls ROM byte-swap behavior for SEP firmware loading.
+ * Read-only shadow of a reserved word. No SEP logic reads it.
  *
  * Access : Read-Only (shadow loaded via backdoor)
  * Reset  : 0x00000000
@@ -1198,9 +1210,7 @@ public:
     // read_mask=0xFFFFFFFF, write_mask=0x0, reset=0x0
     SEP_ROM_CTRL_type(std::string reg_name, memory_type &memory, unsigned int offset)
       : regmodel::Reg<N>(reg_name, memory, offset, 0xffffffff, 0x0, 0x00000000),
-        rom_endianness_ctrl(reg_name + ".rom_endianness_ctrl", *this, 0,  1),
-        rom_swap_ctrl      (reg_name + ".rom_swap_ctrl",       *this, 1,  5),
-        reserved0          (reg_name + ".reserved0",           *this, 6, 26)
+        reserved0(reg_name + ".reserved0", *this, 0, 32)
     {
         this->set_read_write_restrictions(memory);
     }
@@ -1217,9 +1227,7 @@ public:
     using regmodel::Reg<N>::operator>>=;
     using regmodel::Reg<N>::operator<<=;
 
-    regmodel::Bitfield<N> rom_endianness_ctrl; ///< [0]    ROM endianness: 0=little, 1=big
-    regmodel::Bitfield<N> rom_swap_ctrl;       ///< [5:1]  Per-byte swap control mask
-    regmodel::Bitfield<N> reserved0;           ///< [31:6]
+    regmodel::Bitfield<N> reserved0; ///< [31:0]
 };
 
 /**
@@ -1346,7 +1354,7 @@ public:
 
 
 // ============================================================================
-// EFUSE_INTERFACE_CTRL REGISTER TYPES  (offsets 0x400–0x418)
+// EFUSE_INTERFACE_CTRL REGISTER TYPES  (offsets 0x000–0x018)
 // Source: knowledge-base/efuse/data/registers/rdl/efuse_interface_ctrl.rdl
 // ============================================================================
 
@@ -1655,7 +1663,7 @@ public:
 
 
 // ============================================================================
-// EFUSE_MMR REGISTER TYPES  (offsets 0x500–0x56C)
+// EFUSE_MMR REGISTER TYPES  (offsets 0x400–0x46C)
 // Source: knowledge-base/efuse/data/registers/rdl/efuse_mmr.rdl
 // ============================================================================
 

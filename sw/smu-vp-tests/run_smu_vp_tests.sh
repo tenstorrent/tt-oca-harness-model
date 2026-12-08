@@ -88,7 +88,8 @@ for t in $TESTS; do
     # the configuration's own directory and its relative paths still hold.
     test_sep_ini="$SEP_INI"
     if [ -L "$t/sep.ini" ] || [ -e "$t/sep.ini" ]; then
-        if ! test_sep_ini=$(readlink -e "$t/sep.ini"); then
+        # `readlink -e` is GNU-only; `-f` plus an existence check works on macOS too.
+        if ! test_sep_ini=$(readlink -f "$t/sep.ini") || [ ! -f "$test_sep_ini" ]; then
             echo "RESULT: $t: FAIL (sep.ini names a missing configuration)"
             fail=$((fail + 1)); failed_tests="$failed_tests $t"
             continue

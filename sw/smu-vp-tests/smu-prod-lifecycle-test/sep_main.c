@@ -16,7 +16,7 @@
 extern int printf(const char *format, ...);
 extern const uint32_t expected_lc;
 
-#define SEP_EFUSE_LC_STATE  0x1093000Cu
+#define SEP_EFUSE_LC_STATE  0x1093080Cu  /* eFuse map (0x1093_0800) + LC_STATE 0x0C */
 #define SMC_FUSE_SENSE_STATUS 0x10A30140u /* SEP_CPU_CTRL; bit 0 smc_fuse_sense_done */
 #define SEP_SRAM_SHARED     0x10009000u
 #define SMC_SCRATCH_GO      0x40062000u   /* SMC scratchpad 0xC0062000 */
