@@ -53,6 +53,7 @@
 #include <cstdint>
 
 #include "sim_log.h"
+#include "sep_axi_extension.h"
 
 namespace smu {
 
@@ -206,6 +207,29 @@ private:
         return "ext_in";
     }
 
+    // Stamp SMC_SOURCE_ID onto unextended SMC->SEP transactions so the SEP
+    // inbound filter sees the SMC originator without relabeling ext_in traffic.
+    class smc_to_sep_stamp {
+    public:
+        smc_to_sep_stamp(bool active, tlm::tlm_generic_payload& trans)
+            : trans_(trans)
+            , stamped_(active && trans.get_extension<sep::sep_axi_extension>() == nullptr)
+        {
+            ext_.source_id = sep::SMC_SOURCE_ID;
+            if (stamped_) trans_.set_extension(&ext_);
+        }
+        ~smc_to_sep_stamp()
+        {
+            if (stamped_) trans_.clear_extension<sep::sep_axi_extension>();
+        }
+        smc_to_sep_stamp(const smc_to_sep_stamp&) = delete;
+        smc_to_sep_stamp& operator=(const smc_to_sep_stamp&) = delete;
+    private:
+        tlm::tlm_generic_payload& trans_;
+        sep::sep_axi_extension    ext_;
+        bool                      stamped_;
+    };
+
     void forward(master m, tlm::tlm_generic_payload& trans, sc_core::sc_time& delay)
     {
         const uint64_t addr = trans.get_address();
@@ -218,6 +242,7 @@ private:
         }
         SIM_LOG_TRACE(this, master_name(m) << " addr=0x" << std::hex << addr
                       << " -> " << sock->name());
+        smc_to_sep_stamp stamp(m == master::smc && sock == &sep_in, trans);
         (*sock)->b_transport(trans, delay);
     }
 
@@ -228,6 +253,7 @@ private:
             trans.set_response_status(tlm::TLM_ADDRESS_ERROR_RESPONSE);
             return 0;
         }
+        smc_to_sep_stamp stamp(m == master::smc && sock == &sep_in, trans);
         return (*sock)->transport_dbg(trans);
     }
 

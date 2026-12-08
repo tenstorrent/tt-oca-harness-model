@@ -263,7 +263,9 @@ the SEP. `vp/platform/smu/docs/README.md` lists every knob `smu-vp` accepts.
 
 To run the SEP with a faithful inbound filter on `smu-vp`, use
 `vp/platform/smu/config/sep_smu_prod_config.ini` or `sep_smu_test_dev_config.ini` in
-place of `sep_smu_config.ini`; the latter forces the filter's bypass on.
+place of `sep_smu_config.ini`: `sep_smu_config.ini` forces the filter's bypass on via
+`sep_debug : true`, whereas the PROD and TEST_DEV configs set `sep_debug : false` so
+the bypass follows the sensed lifecycle state.
 
 ### Key Files in This Repository (Accellera)
 
