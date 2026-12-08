@@ -761,6 +761,13 @@ void smc_cpu_cluster::ctrl_b_transport(tlm::tlm_generic_payload& trans,
 
     if (off >= 0x080 && off < 0x100) {
         const unsigned idx = unsigned((off - 0x080) / 8);
+        // Each scratch register is 32 bits in an 8-byte slot: the upper word reads 0 and
+        // ignores writes, as the RTL's reserved bits do.
+        if ((off & 7) >= 4) {
+            if (is_read) store_u32(0);
+            trans.set_response_status(tlm::TLM_OK_RESPONSE);
+            return;
+        }
         const bool dropped = idx == kScratchParkReq && drop_park_request_p_.get_value();
         handle_u32(regs_.scratch[idx], /*ro*/ dropped);
         if (trans.get_command() == tlm::TLM_WRITE_COMMAND) {

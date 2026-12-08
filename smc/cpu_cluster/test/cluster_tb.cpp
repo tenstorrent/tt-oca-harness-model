@@ -1772,6 +1772,16 @@ struct cluster_tb_top : sc_core::sc_module
             ctrl.write32(kScratch3, 0u);
             ctrl.write32(kScratch9, 0u);
 
+            // A scratch register is 32 bits in an 8-byte slot: its upper word reads 0 and
+            // a write there leaves the register alone.
+            ctrl.write32(kScratch13, 0x6400u);
+            EXPECT_EQ(ctrl.read32(kScratch13 + 4), 0u);
+            ctrl.write32(kScratch13 + 4, 0xFFFFFFFFu);
+            EXPECT_EQ(ctrl.read32(kScratch13), 0x6400u);
+            EXPECT_EQ(ctrl.read32(kScratch13 + 4), 0u);
+            ctrl.write32(kScratch13, 0u);
+            pass("scratch upper words read 0 and ignore writes");
+
             // inject_manifest_offset: nothing until SRAM_INIT and BUFFER_READY
             // are both set, then scratch 8 and MANIFEST_READY once.
             auto& m = manifest_rig.ctrl;
