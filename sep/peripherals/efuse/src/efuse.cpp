@@ -324,18 +324,19 @@ void efuse_model::apply_transient_rma()
 // bus error (a read also carries DENY_WORD), while an OTP command is dropped before it
 // reaches the macro and reports done-with-error plus a sticky req_error.
 //
-// Word ranges are given as the shadow map byte offsets they correspond to, divided
-// by four -- the array and the shadow map are the same 8192 bits, so one number
-// indexes both. LOCKS_LO and LOCKS_HI are deliberately absent: they govern other
-// fields and are themselves always readable, sticky rather than lockable.
+// Word ranges are array words, which the OTP path checks directly. The shadow map
+// is the same 8192 bits, so its register for array word W sits at backing-store
+// word k_map_word + W. LOCKS_LO and LOCKS_HI are deliberately absent: they govern
+// other fields and are themselves always readable, sticky rather than lockable.
 // =============================================================================
 
 namespace {
-constexpr unsigned int k_word(unsigned int byte_off) { return byte_off / 4u; }
+constexpr unsigned int k_map_word = sep_efuse::SEP_EFUSE_MAP_BASE / 4u;
+constexpr unsigned int k_word(unsigned int byte_off) { return sep_efuse::fuse_word(byte_off); }
 // Inclusive last word of an N-word (32-bit) array starting at byte_off.
 constexpr unsigned int k_last(unsigned int byte_off, unsigned int n_words)
 {
-    return (byte_off + (n_words - 1u) * 4u) / 4u;
+    return sep_efuse::fuse_word(byte_off + (n_words - 1u) * 4u);
 }
 }  // namespace
 
@@ -422,8 +423,10 @@ void efuse_model::register_lock_write_callbacks()
 {
     // Secure test mode write-locks these words regardless of LOCKS.
     const std::set<unsigned int> secure_tm_words = {
-        LOCKS_LO.offset, LOCKS_HI.offset, LOCKS_SPARE.offset, LC_STATE.offset,
-        SIP_DIS_LO.offset, SIP_DIS_HI.offset, SYS_DIS_LO.offset, SYS_DIS_HI.offset};
+        k_word(sep_efuse::LOCKS_LO_OFFSET),   k_word(sep_efuse::LOCKS_HI_OFFSET),
+        k_word(sep_efuse::LOCKS_SPARE_OFFSET), k_word(sep_efuse::LC_STATE_OFFSET),
+        k_word(sep_efuse::SIP_DIS_LO_OFFSET), k_word(sep_efuse::SIP_DIS_HI_OFFSET),
+        k_word(sep_efuse::SYS_DIS_LO_OFFSET), k_word(sep_efuse::SYS_DIS_HI_OFFSET)};
     std::set<unsigned int> words = secure_tm_words;
     for (unsigned int i = 0; i < k_lock_region_count; i++)
         for (unsigned int word = k_lock_regions[i].first_word;
@@ -433,7 +436,8 @@ void efuse_model::register_lock_write_callbacks()
     // A blocked write ends with a bus error and leaves the shadow unchanged.
     for (unsigned int word : words) {
         const bool tm_locked = secure_tm_words.count(word) != 0;
-        auto inner = memory.write_callbacks[word];
+        const unsigned int reg_word = k_map_word + word;
+        auto inner = memory.write_callbacks[reg_word];
         memory.register_write_callback(
             [this, word, tm_locked, inner](uint32_t value) {
                 if (is_write_locked(word) || (tm_locked && m_secure_tm_active)) {
@@ -441,7 +445,7 @@ void efuse_model::register_lock_write_callbacks()
                     return true;
                 }
                 return inner ? inner(value) : true;
-            }, word);
+            }, reg_word);
     }
 }
 
@@ -454,16 +458,17 @@ void efuse_model::register_lock_read_callbacks()
     for (unsigned int i = 0; i < k_lock_region_count; i++) {
         for (unsigned int word = k_lock_regions[i].first_word;
              word <= k_lock_regions[i].last_word; word++) {
+            const unsigned int reg_word = k_map_word + word;
             memory.register_read_callback(
-                [this, word](uint32_t &value) {
+                [this, word, reg_word](uint32_t &value) {
                     if (is_read_locked(word)) {
                         value = DENY_WORD;
                         raise_locked_field_access();
                     } else {
-                        value = memory.memory_block[word];
+                        value = memory.memory_block[reg_word];
                     }
                     return true;
-                }, word);
+                }, reg_word);
         }
     }
 }
@@ -473,7 +478,7 @@ void efuse_model::register_lock_read_callbacks()
 //
 // The array is the model's source of truth. The shadow map is the same 8192 bits
 // viewed as words (see the m_fuse comment in efuse.h), so a shadow register at
-// byte offset N and array word N/4 are two names for one thing.
+// byte offset N within SEP_EFUSE_MAP and array word N/4 are two names for one thing.
 // =============================================================================
 
 void efuse_model::fuse_or_word(unsigned int word_index, uint32_t value)
@@ -623,7 +628,7 @@ void efuse_model::sense_fuses_into_shadows()
     // masks: this is the hardware load path, not a bus write, and most of these
     // registers are read-only to software by design.
     for (unsigned int word = 0; word < NUM_FUSE_WORDS; word++)
-        memory.memory_block[word] = m_fuse[word];
+        memory.memory_block[k_map_word + word] = m_fuse[word];
 
     // The WOSET mirrors are flops the sense FSM loads, so they have to be re-derived
     // here rather than left holding whatever the previous image or config put there.
@@ -688,10 +693,10 @@ void efuse_model::load_fuses()
         return;
     }
 
-    // regmodel::Reg::offset is a word index into the backing store, which is also the
-    // array word index — the shadow map and the array are the same 8192 bits.
+    // regmodel::Reg::offset is a word index into the backing store; the array word is
+    // its index within the shadow map, since the map and the array are the same 8192 bits.
     auto set = [this](const regmodel::Reg<32> &reg, uint32_t value) {
-        fuse_or_word(reg.offset, value);
+        fuse_or_word(reg.offset - k_map_word, value);
     };
 
     m_locks_lo_val = locks_lo.get_param_value();

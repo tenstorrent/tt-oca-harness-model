@@ -9,7 +9,7 @@ extern int printf(const char*, ...);
 
 #define CSRNG_BASE           0x10915000u
 #define CSRNG_CTRL           (CSRNG_BASE + 0x14u)
-#define EDN_BASE             0x10915800u
+#define EDN_BASE             0x10914000u
 #define EDN_CTRL             (EDN_BASE + 0x14u)
 #define EDN_SW_CMD_REQ       (EDN_BASE + 0x20u)
 #define EDN_SW_CMD_STS       (EDN_BASE + 0x24u)

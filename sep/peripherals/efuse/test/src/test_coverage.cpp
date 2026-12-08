@@ -14,7 +14,7 @@
 // rather than literals so a map change cannot silently point images at the
 // wrong word. Matches och_sep_top_reg.h / sep_efuse_map.rdl.
 namespace {
-constexpr unsigned int word_of(unsigned int byte_offset) { return byte_offset / 4u; }
+constexpr unsigned int word_of(unsigned int byte_offset) { return sep_efuse::fuse_word(byte_offset); }
 
 constexpr unsigned int LC_STATE_WORD         = word_of(sep_efuse::LC_STATE_OFFSET);
 constexpr unsigned int TRANSIENT_RMA_EN_WORD = word_of(sep_efuse::TRANSIENT_RMA_EN_OFFSET);
@@ -1109,7 +1109,7 @@ void testbench::test_locked_field_interrupt()
 
     // The OTP path is guarded by efuse_guard, which reports through req_error instead.
     // Sharing the interrupt would make it impossible to tell the two refusals apart.
-    const uint32_t bl1_bit = (sep_efuse::BL1_VERSION_OFFSET / 4) * 32;
+    const uint32_t bl1_bit = sep_efuse::fuse_word(sep_efuse::BL1_VERSION_OFFSET) * 32;
     m_test->register_write_32(sep_efuse::EFUSE_READ_CTRL_OFFSET,
                               (1u << 28) | (1u << 16) | bl1_bit);
     wait(2, SC_NS);

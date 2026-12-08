@@ -285,7 +285,7 @@ firmware-visible but functionally abstracted.
 |Implemented as SystemC LT model
 |`reg_socket` target
 |HW backdoors for `SMC_ATTRIBUTES`, `TEST_CTRL`, `WB_PC_COREn[]`
-|SMC fabric-control register file at `0xC001_0000` (8 KiB): `RESET_VECTOR[4]`,
+|SMC fabric-control register file at `0xC001_0000` (4 KiB): `RESET_VECTOR[4]`,
 `RESET_CTRL`, `CORE_RESET_PULSE_COUNT`, `CLOCK_GATE_CONTROL`, `REFERENCE_COUNTER`,
 `WDT_TIMEOUT[_RESET]`, `SCRATCH[16]` SMC↔SEP handoff mailbox, `MUTEX[4]`,
 `SEMA[4]`, `DUMMY_ROM_*`, and HW-driven read-only `SMC_ATTRIBUTES`/`WB_PC_*`.
@@ -394,7 +394,7 @@ not a full JTAG/debug-module TLM target.
 |Implemented SystemC model.
 
 |SMC misc wrapper
-|`0xC000_2800`
+|`0xC000_D000`
 |`0x20C`
 |Stub/model needed
 |RTL connects scratch, chip config, RAS bank, lifecycle, and NDM reset handling.
@@ -455,7 +455,7 @@ and interrupt bits 25:23.
 combined into peripheral bits 21:18.
 
 |eFuse map/interface/shim
-|`0xC000_7000` (`smc_efuse_map`), `0xC000_8000` (`efuse_interface_ctrl`)
+|`0xC000_7000` (`efuse_interface_ctrl`), `0xC000_7800` (`smc_efuse_map`)
 |Multiple subwindows
 |Named stubs
 |RTL connects `smc_efuse_wrapper`, JTAG AXI-Lite, lifecycle, shadow regs, shim
@@ -477,11 +477,11 @@ command interface, fuse reset, fuse sense done, and locked-field interrupt bit
 `timer_count_o`.
 
 |DTP / DFX CSR
-|`0xC000_B000` (`dtp_ctrl`), `0xC000_B800` (`dfx_ctrl`)
-|`0x800` each
+|`0xC000_B000` (`dtp_ctrl`), `0xC001_7000` (`dfx_ctrl`)
+|`0x800` (`dtp_ctrl`), 4 KiB (`dfx_ctrl`)
 |Named stubs
-|RTL routes DTP CSR externally and DFX control/status internally. `0xC000_B800`
-is also where the fabric's DFT window now lands.
+|RTL routes DTP CSR externally and DFX control/status internally. `0xC001_7000`
+is the fabric's DFT window.
 
 |OCA I3C wraps
 |`0xC003_A000`
@@ -493,7 +493,7 @@ packs instances at `INSTANCE_SPACING=0x500` behind one aperture starting at
 
 |SMC CPU Control / base-config CSRs
 |`0xC001_0000`
-|`0x2000` (8 KiB)
+|`0x1000` (4 KiB)
 |`cpu_ctrl.reg_socket` (fabric intercepts base-config subset)
 |Full SMC fabric-control register file per `smc_misc/data/registers/rdl/cpu_ctrl.rdl`:
 `RESET_VECTOR[4]`, `RESET_CTRL`, `CORE_RESET_PULSE_COUNT`, `CLOCK_GATE_CONTROL`,
@@ -533,7 +533,7 @@ model exists yet.
 interrupt 2. No SMC SystemC DMA model exists.
 
 |Zeroer
-|`0xC003_8200`
+|`0xC001_1000`
 |`0x18`
 |Stub/model needed
 |RTL memory zeroer is connected with its own control registers and raises
@@ -604,12 +604,13 @@ data accelerator     -> smc_fabric.data_accel_in
 log engine           -> smc_fabric.log_in
 
 smc_fabric.to_front_port      -> CPU-control router / CPU L2 frontend target
-smc_fabric.to_data_accel_ctrl -> DMA/zeroer control stub or model
+smc_fabric.to_data_accel_ctrl -> DMA control stub or model
 smc_fabric.to_periph          -> SMC peripheral xbar/router
 smc_fabric.to_dfd_apb         -> DFD/CLA stub or model
 smc_fabric.to_cpu_ctrl        -> smc_cpu_cluster.ctrl
 smc_fabric.to_mailbox         -> mailbox stub or model
 smc_fabric.to_dft_csr         -> DFT/DTP stub or model
+smc_fabric.to_zeroer_ctrl     -> memory zeroer control stub or model
 smc_fabric.output_axi         -> platform/system memory or NoC model
 ----
 
@@ -628,7 +629,7 @@ The CPU-control address is a common source of confusion because two distinct
 register files share the `cpu_ctrl.rdl` shape:
 
 * `0xC001_0000` is the **SMC fabric-control** window (`SMC_BASE_CONFIG` /
-  `cpu_ctrl.rdl` in `smc_misc`). It is 8 KiB wide and owned by the `cpu_ctrl`
+  `cpu_ctrl.rdl` in `smc_misc`). It is 4 KiB wide and owned by the `cpu_ctrl`
   SystemC peripheral, **except** for the `smc_base_config` subset
   (`GLOBAL_BASE`/`LOCAL_BASE`/`REGION_SIZE` at offsets `0x00`/`0x08`/`0x10`),
   which `smc_fabric` intercepts and handles internally. The `SCRATCH[16]` SMC↔SEP
@@ -639,7 +640,7 @@ register files share the `cpu_ctrl.rdl` shape:
   `0xC001_0000`.
 
 Route `0xC003_9000..0xC003_9FFF` to `smc_cpu_cluster.ctrl`. Route the
-non-intercepted offsets of `0xC001_0000..0xC001_1FFF` to `cpu_ctrl.reg_socket`
+non-intercepted offsets of `0xC001_0000..0xC001_0FFF` to `cpu_ctrl.reg_socket`
 (see <<CPU Control (cpu_ctrl)>> for the fabric-binding nuance).
 
 == CPU Cluster Integration
@@ -878,7 +879,7 @@ See `smc/peripherals/wdt/` and `hw/smc/smc_cpu/data/registers/rdl/wdt.rdl`.
 [[_cpu_control_cpu_ctrl]]
 
 The `cpu_ctrl` SystemC LT model owns the SMC fabric-control register file at
-`0xC001_0000` (8 KiB window), defined by
+`0xC001_0000` (4 KiB window), defined by
 `hw/smc/smc_misc/data/registers/rdl/cpu_ctrl.rdl`. It is the firmware-side home
 of the **`SCRATCH[16]` SMC ROM ↔ SEP ROM inter-stage handoff mailbox**, which is
 the bring-up critical path for production ROM.
@@ -946,14 +947,14 @@ fabric.to_cpu_ctrl.bind(cpu_ctrl_dut.reg_socket); // standalone / direct probe
 ----
 
 NOTE: `smc_fabric` currently reserves the whole
-`SMC_BASE_CONFIG_BASE..SMC_BASE_CONFIG_END` (`0xC001_0000..0xC001_2000`) window
+`SMC_BASE_CONFIG_BASE..SMC_BASE_CONFIG_END` (`0xC001_0000..0xC001_1000`) window
 and intercepts the `smc_base_config` subset (`GLOBAL_BASE`/`LOCAL_BASE`/
 `REGION_SIZE` at offsets `0x00`/`0x08`/`0x10`) internally; offsets it does not
 handle are returned as RAZ/WI rather than forwarded. The fabric's
 `to_cpu_ctrl` initiator socket today serves the `0xC003_9000` front-port window
 (`FRONT_CPU_CTRL_BASE`), not `0xC001_0000`. Full-platform integration therefore
 requires either (a) extending `smc_fabric` to forward the non-intercepted
-`0xC001_0000..0xC001_1FFF` offsets to `cpu_ctrl.reg_socket`, or (b) binding
+`0xC001_0000..0xC001_0FFF` offsets to `cpu_ctrl.reg_socket`, or (b) binding
 `cpu_ctrl` as a standalone target reached by a platform-level router that
 splits the `0xC001_0000` window between the fabric's base-config CSRs and the
 `cpu_ctrl` model. The standalone testbench and `to_cpu_ctrl` direct probe both
@@ -1040,7 +1041,7 @@ should expose empty/not-full status and controlled IRQ injection.
 |Stub status/done registers or implement descriptor-level memory copy.
 
 |Zeroer
-|Data accelerator zeroer control at `0xC003_8200`
+|Zeroer control at `0xC001_1000`
 |Internal interrupt 3
 |Stub as instant success or implement a TLM memory-zero transaction against
 scratch/system memory.
@@ -1153,7 +1154,7 @@ public:
     //   telemetry, OCTS, DTP, extension.
     // - front_port_router: CPU control (0xC003_9000), ROM, scratch, PLIC,
     //   CLINT, BEU, CPU L2.
-    // - cpu_ctrl_router: splits 0xC001_0000..0xC001_1FFF between fabric-owned
+    // - cpu_ctrl_router: splits 0xC001_0000..0xC001_0FFF between fabric-owned
     //   base-config CSRs (offsets 0x00/0x08/0x10) and cpu_ctrl.reg_socket
     //   (everything else), until smc_fabric forwards the non-intercepted
     //   offsets itself.
@@ -1169,7 +1170,7 @@ Recommended routers:
 * `front_port_router`: 64-bit TLM target bound to `fabric.to_front_port`;
   routes CPU control (`0xC003_9000` → `cluster.ctrl`), ROM, scratch, PLIC,
   CLINT, and BEU.
-* `cpu_ctrl_router`: 64-bit TLM target that splits the `0xC001_0000..0xC001_1FFF`
+* `cpu_ctrl_router`: 64-bit TLM target that splits the `0xC001_0000..0xC001_0FFF`
   window between fabric-owned base-config CSRs (`GLOBAL_BASE`/`LOCAL_BASE`/
   `REGION_SIZE` at offsets `0x00`/`0x08`/`0x10`) and `cpu_ctrl.reg_socket`
   (everything else). Until `smc_fabric` forwards non-intercepted offsets itself,
@@ -1251,7 +1252,7 @@ For the eventual SMC platform test, add milestones in this order:
   the `SCRATCH[16]` SMC↔SEP handoff mailbox; remaining `smc_misc` sub-blocks
   such as chip config / RAS bank / NDM reset handling still need stubs.)
 * Extend `smc_fabric` so the non-intercepted offsets of
-  `0xC001_0000..0xC001_1FFF` are forwarded to `cpu_ctrl.reg_socket` (today the
+  `0xC001_0000..0xC001_0FFF` are forwarded to `cpu_ctrl.reg_socket` (today the
   fabric returns RAZ/WI for anything outside `GLOBAL_BASE`/`LOCAL_BASE`/
   `REGION_SIZE` in that window), or wire a `cpu_ctrl_router` that splits the
   window in the platform. Clarify which socket carries the `cpu_ctrl` traffic

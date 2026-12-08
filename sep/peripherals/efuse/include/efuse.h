@@ -246,7 +246,7 @@ public:
      * bits means the token no longer authorises the transition.
      */
     static constexpr unsigned int LC_STATE_BIT_POSITION =
-        (sep_efuse::LC_STATE_OFFSET / 4u) * 32u;
+        sep_efuse::fuse_word(sep_efuse::LC_STATE_OFFSET) * 32u;
 
     /**
      * Value returned for an access the lock policy refuses. The shadow path
@@ -373,8 +373,9 @@ private:
      * Flat image of the OTP, addressed by bit index as the program and read CSRs
      * address it. The shadow register map is the same 8192 bits seen as words:
      * sep_efuse's schema packs fields sequentially by width, so a shadow register
-     * at byte offset N mirrors fuse bits [N*8 .. N*8+31], i.e. array word N/4.
-     * That is why the shadow map is exactly 0x400 bytes. It is also why
+     * at byte offset N within SEP_EFUSE_MAP mirrors fuse bits [N*8 .. N*8+31], i.e.
+     * array word N/4 (sep_efuse::fuse_word). That is why the shadow map is exactly
+     * 0x400 bytes. It is also why
      * LC_STATE_BIT_POSITION is 64: LOCKS is 64 bits wide and comes first.
      *
      * Programming is one-way. The Samsung macro ORs new data over old

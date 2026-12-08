@@ -26,8 +26,8 @@ thread: `trigger_job()` calls `perform_write_zeros()` from
 `irq_o` asserts on successful completion when `int_en` is set.
 A failed DMA chunk leaves IRQ low.
 
-`smc-vp` routes CSRs through `daccel_router` on
-`fabric.to_data_accel_ctrl` (shared with DMA). `dma_socket` goes
+`smc-vp` routes CSRs through `zeroer_router` on
+`fabric.to_zeroer_ctrl`. `dma_socket` goes
 through `wa_zeroer_dma` (32-to-64) into `fabric.data_accel_in`
 (multi-passthrough, shared with `smc_dma`). `irq_o` is parked on
 `sig_zeroer_irq` and is not an `intagg` source.
@@ -35,7 +35,7 @@ through `wa_zeroer_dma` (32-to-64) into `fabric.data_accel_in`
 [cols="32%,28%,40%",options="header"]
 |===
 |Port |Type |Platform bind
-|`reg_socket` |TLM 32-bit target |`daccel_router` zeroer window
+|`reg_socket` |TLM 32-bit target |`zeroer_router` zeroer window
 |`dma_socket` |TLM 32-bit initiator |`wa_zeroer_dma` → `fabric.data_accel_in`
 |`rst_n_i` |`sc_in<bool>` |Active-low
 |`irq_o` |`sc_out<bool>` |Sink (`sig_zeroer_irq`); not a PLIC source

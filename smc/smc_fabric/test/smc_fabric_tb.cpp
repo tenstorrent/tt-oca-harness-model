@@ -231,12 +231,14 @@ constexpr uint64_t A_PERIPH_MAIN = 0xC000'2000ULL;
 constexpr uint64_t A_SPM         = 0xC004'0000ULL;
 constexpr uint64_t A_DMA         = 0xC003'8000ULL;
 constexpr uint64_t A_DFD         = 0xC016'0000ULL;
-constexpr uint64_t A_DFT         = 0xC000'B800ULL;   // RTL DFX_CSR base
+constexpr uint64_t A_DFT         = 0xC001'7000ULL;   // RTL DFX_CTRL base
+constexpr uint64_t A_ZEROER      = 0xC001'1000ULL;   // RTL ZEROER_CTRL base
+constexpr uint64_t A_DTP         = 0xC000'B000ULL;   // RTL DTP_CTRL_REG page
 constexpr uint64_t A_PWM         = 0xC000'C000ULL;   // smc_pwm
 constexpr uint64_t A_PWM_LAST    = 0xC000'C800ULL;   // smc_pwm ctrl word
-constexpr uint64_t A_AOU_PARK    = 0xC000'D000ULL;   // VP-only AOU park
-constexpr uint64_t PWM_GAP        = 0xC000'C804ULL;   // first byte past smc_pwm
-constexpr uint64_t A_PERIPH_GONE = 0xC000'E000ULL;   // above RTL periph_main end
+constexpr uint64_t A_MISC_WRAP   = 0xC000'D000ULL;   // last periph_main page
+constexpr uint64_t A_AOU_PARK    = 0xC000'E000ULL;   // VP-only AOU park
+constexpr uint64_t A_PERIPH_GONE = 0xC000'F000ULL;   // above AOU park end
 constexpr uint64_t A_CPUCTRL     = 0xC003'9000ULL;
 constexpr uint64_t A_MAILBOX     = 0xC001'8000ULL;
 constexpr uint64_t A_AR          = 0xC001'2000ULL;
@@ -295,11 +297,11 @@ struct tb : sc_core::sc_module {
     driver d_nr_jtag, d_nr_daccel, d_nr_log, d_nr_sys, d_nr_sep;
 
     // Downstream probes (one per fabric initiator socket).
-    probe p_front, p_daccel, p_periph, p_dfd, p_cpu, p_mbox, p_dft, p_out;
+    probe p_front, p_daccel, p_periph, p_dfd, p_cpu, p_mbox, p_dft, p_zeroer, p_out;
     probe p_aR, p_mR, p_xR, p_ibf, p_obf;  // internal-CSR sockets (unused but bound)
     probe p_out_nr;
     probe p_nr_front, p_nr_daccel, p_nr_periph, p_nr_dfd, p_nr_cpu, p_nr_mbox;
-    probe p_nr_dft, p_nr_aR, p_nr_mR, p_nr_xR, p_nr_ibf, p_nr_obf;
+    probe p_nr_dft, p_nr_zeroer, p_nr_aR, p_nr_mR, p_nr_xR, p_nr_ibf, p_nr_obf;
 
     sc_core::sc_signal<bool> rst_n{"rst_n"};
     sc_core::sc_signal<bool> rst_n_nr{"rst_n_nr"};
@@ -332,12 +334,14 @@ struct tb : sc_core::sc_module {
         , d_nr_log("d_nr_log"), d_nr_sys("d_nr_sys"), d_nr_sep("d_nr_sep")
         , p_front("p_front"), p_daccel("p_daccel"), p_periph("p_periph")
         , p_dfd("p_dfd"), p_cpu("p_cpu"), p_mbox("p_mbox"), p_dft("p_dft")
+        , p_zeroer("p_zeroer")
         , p_out("p_out"), p_aR("p_aR"), p_mR("p_mR"), p_xR("p_xR")
         , p_ibf("p_ibf"), p_obf("p_obf")
         , p_out_nr("p_out_nr")
         , p_nr_front("p_nr_front"), p_nr_daccel("p_nr_daccel")
         , p_nr_periph("p_nr_periph"), p_nr_dfd("p_nr_dfd")
         , p_nr_cpu("p_nr_cpu"), p_nr_mbox("p_nr_mbox"), p_nr_dft("p_nr_dft")
+        , p_nr_zeroer("p_nr_zeroer")
         , p_nr_aR("p_nr_aR"), p_nr_mR("p_nr_mR"), p_nr_xR("p_nr_xR")
         , p_nr_ibf("p_nr_ibf"), p_nr_obf("p_nr_obf")
     {
@@ -362,6 +366,7 @@ struct tb : sc_core::sc_module {
         dut.to_cpu_ctrl            .bind(p_cpu   .sock);
         dut.to_mailbox             .bind(p_mbox  .sock);
         dut.to_dft_csr             .bind(p_dft   .sock);
+        dut.to_zeroer_ctrl         .bind(p_zeroer.sock);
         dut.output_axi             .bind(p_out   .sock);
         dut.to_aR_ctrl             .bind(p_aR    .sock);
         dut.to_mR_ctrl             .bind(p_mR    .sock);
@@ -386,6 +391,7 @@ struct tb : sc_core::sc_module {
         dut_noremap.to_cpu_ctrl            .bind(p_nr_cpu   .sock);
         dut_noremap.to_mailbox             .bind(p_nr_mbox  .sock);
         dut_noremap.to_dft_csr             .bind(p_nr_dft   .sock);
+        dut_noremap.to_zeroer_ctrl         .bind(p_nr_zeroer.sock);
         dut_noremap.to_aR_ctrl             .bind(p_nr_aR    .sock);
         dut_noremap.to_mR_ctrl             .bind(p_nr_mR    .sock);
         dut_noremap.to_xR_ctrl             .bind(p_nr_xR    .sock);
@@ -550,37 +556,37 @@ struct tb : sc_core::sc_module {
 
         d_mmio.write32(A_DFT, 0x5555);
         EXPECT_EQ(1u, p_dft.hits);
+        EXPECT_EQ(A_DFT, p_dft.last_addr);
+
+        d_mmio.write32(A_ZEROER, 0x5556);
+        EXPECT_EQ(1u, p_zeroer.hits);
+        EXPECT_EQ(A_ZEROER, p_zeroer.last_addr);
+        EXPECT_EQ(1u, p_daccel.hits);
 
         d_mmio.write32(A_MAILBOX, 0x6666);
         EXPECT_EQ(1u, p_mbox.hits);
         std::cout << "  [PASS] local decode routing\n";
 
         // ----------------------------------------------------------------
-        // 2b. Realignment Phase 2 window ends.
-        //     periph_main stops at the RTL 0xC000_B800. smc_pwm sits at
-        //     0xC000_C000 for 0x804 bytes and the VP-only AOU park follows at
-        //     0xC000_D000; the rest of the old VP tail is not swallowed.
+        // 2b. periph_main ends with the misc_wrap page (including DTP and
+        //     smc_pwm), followed by the VP-only AOU park at 0xC000_E000;
+        //     the next page does not decode.
         // ----------------------------------------------------------------
         {
             const unsigned periph_before = p_periph.hits;
-            d_mmio.write32(A_PWM, 0x6666);
-            d_mmio.write32(A_PWM_LAST, 0x6667);
-            EXPECT_EQ(periph_before + 2u, p_periph.hits);
-            EXPECT_EQ(A_PWM_LAST, p_periph.last_addr);
-            d_mmio.write32(A_AOU_PARK, 0x7777);
-            EXPECT_EQ(periph_before + 3u, p_periph.hits);
-            EXPECT_EQ(A_AOU_PARK, p_periph.last_addr);
-            uint32_t pwm_gap = 0;
-            EXPECT_EQ(tlm::TLM_ADDRESS_ERROR_RESPONSE,
-                      d_mmio.xfer(tlm::TLM_READ_COMMAND, PWM_GAP, &pwm_gap));
-            EXPECT_EQ(periph_before + 3u, p_periph.hits);
+            for (uint64_t a : {A_DTP, A_PWM, A_PWM_LAST, A_MISC_WRAP, A_AOU_PARK}) {
+                d_mmio.write32(a, 0x7777);
+                EXPECT_EQ(a, p_periph.last_addr);
+            }
+            EXPECT_EQ(periph_before + 5u, p_periph.hits);
+            EXPECT_EQ(1u, p_dft.hits);
 
             uint32_t scratch = 0;
             EXPECT_EQ(tlm::TLM_ADDRESS_ERROR_RESPONSE,
                       d_mmio.xfer(tlm::TLM_READ_COMMAND, A_PERIPH_GONE,
                                   &scratch));
-            EXPECT_EQ(periph_before + 3u, p_periph.hits);
-            std::cout << "  [PASS] phase-2 periph_main / PWM / AOU park ends\n";
+            EXPECT_EQ(periph_before + 5u, p_periph.hits);
+            std::cout << "  [PASS] periph_main / PWM / misc_wrap / AOU park ends\n";
         }
 
         // ----------------------------------------------------------------

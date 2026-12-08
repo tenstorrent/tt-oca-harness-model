@@ -36,7 +36,7 @@ static constexpr uint64_t A_DMA          = 0xC003'8000ULL;  // dma_cfg default b
 
 // Phase-1 RTL-aligned peripheral bases (tt-oca-harness smc.rdl / smc_top).
 static constexpr uint64_t A_RESET        = 0xC000'2000ULL;
-static constexpr uint64_t A_MISC_WRAP    = 0xC000'2800ULL;  // named stub
+static constexpr uint64_t A_MISC_WRAP    = 0xC000'D000ULL;  // named stub
 static constexpr uint64_t A_GPIO_INTF    = 0xC000'3000ULL;  // named stub (was pll)
 static constexpr uint64_t A_AVSBUS       = 0xC000'4000ULL;
 static constexpr uint64_t A_I2C0         = 0xC000'5000ULL;  // RTL smc_i2c_wrap
@@ -47,24 +47,25 @@ static constexpr uint64_t A_UART0_16550  = 0xC000'6100ULL;
 static constexpr uint64_t A_UART_STRIDE  = 0x400ULL;
 static constexpr uint64_t A_UART_WIN     = 0x100ULL;        // uart::WINDOW_SIZE
 static constexpr uint64_t A_STRAPS       = 0xC040'3000ULL;  // straps.rdl
-static constexpr uint64_t A_EFUSE_MAP    = 0xC000'7000ULL;  // named stub
-static constexpr uint64_t A_EFUSE_CTRL   = 0xC000'8000ULL;  // named stub
+// smc_efuse_wrap @ 0xC000_7000: interface ctrl at +0x0, fuse map at +0x800.
+static constexpr uint64_t A_EFUSE_CTRL   = 0xC000'7000ULL;  // named stub
+static constexpr uint64_t A_EFUSE_MAP    = 0xC000'7800ULL;  // named stub
 static constexpr uint64_t A_TELEMETRY    = 0xC000'9000ULL;  // RTL telemetry_receiver_wrap
 static constexpr uint64_t A_SYSTEM_TIMER_OCTS = 0xC000'A000ULL;
 static constexpr uint64_t A_DTP_CTRL     = 0xC000'B000ULL;  // named stub
 static constexpr uint64_t A_PWM          = 0xC000'C000ULL;  // wrap: pwm @0x0, pwm_ctrl @0x800
 static constexpr uint64_t PWM_WINDOW     = 0x804ULL;        // SMC_TOP_SMC_PWM_SIZE
 // AOU CSRs: VP-only park (not in smc_top); window 0x80.
-static constexpr uint64_t A_AOU          = 0xC000'D000ULL;
+static constexpr uint64_t A_AOU          = 0xC000'E000ULL;
 static constexpr uint64_t A_I3C          = 0xC003'A000ULL;  // RTL oca_i3c_wrap_0
 static constexpr uint64_t A_PLL_WRAP     = 0xC040'2000ULL;  // smc_external + 0x2000
 static constexpr uint64_t A_PVT_WRAP     = 0xC040'5C00ULL;  // smc_external + 0x5C00
 static constexpr uint64_t A_PERIPH_MAIN_LO = 0xC000'2000ULL;
-static constexpr uint64_t A_PERIPH_MAIN_HI = 0xC000'E800ULL;  // Phase 2 → 0xB800
+static constexpr uint64_t A_PERIPH_MAIN_HI = 0xC000'E000ULL;
 static constexpr uint64_t A_PERIPH_EXT_LO  = 0xC040'0000ULL;
 static constexpr uint64_t A_PERIPH_EXT_HI  = 0xC080'0000ULL;
-static constexpr uint64_t A_NDM_RESET      = 0xC000'2A00ULL;
-static constexpr uint64_t A_DFX_CTRL       = 0xC000'B800ULL;
+static constexpr uint64_t A_NDM_RESET      = 0xC000'D200ULL;
+static constexpr uint64_t A_DFX_CTRL       = 0xC001'7000ULL;
 
 // pwm.rdl reset values that are not zero: REGWEN, CFG (CLK_DIV 0x8000,
 // DC_RESN 7) and DUTY_CYCLE[0..3] (A = B = 0x7FFF).
@@ -358,13 +359,13 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
     periph_router.add_route(11, A_PVT_WRAP, 0x1000, "pvt_wrap");
     periph_router.add_route(12, A_PLL_WRAP, 0x1000, "pll_wrap");
     periph_router.add_route(13, A_AVSBUS,   0x1000, "avsbus");
-    // AOU CSRs: VP-only park at 0xC000_D000 (window 0x80).
+    // AOU CSRs: VP-only park at 0xC000_E000 (window 0x80).
     periph_router.add_route(14, A_AOU,      0x80,   "aou");
     periph_router.add_route(15, A_SYSTEM_TIMER_OCTS, 0x1000, "octs_system_timer");
     periph_router.add_route(27, A_NDM_RESET, 0x0C, "ndm_reset_stub");
     periph_router.add_route(17, A_MISC_WRAP,  0x800,  "misc_wrap_stub");
-    periph_router.add_route(18, A_EFUSE_MAP,  0x1000, "efuse_map_stub");
-    periph_router.add_route(19, A_EFUSE_CTRL, 0x1000, "efuse_ctrl_stub");
+    periph_router.add_route(18, A_EFUSE_MAP,  0x800,  "efuse_map_stub");
+    periph_router.add_route(19, A_EFUSE_CTRL, 0x800,  "efuse_ctrl_stub");
     periph_router.add_route(20, A_DTP_CTRL,   0x800,  "dtp_ctrl_stub");
     periph_router.add_route(28, A_DFX_CTRL,   0x18,   "dfx_ctrl_stub");
     periph_router.add_route(29, A_PWM,        PWM_WINDOW, "pwm_stub");
@@ -494,18 +495,17 @@ smc_platform::smc_platform(sc_core::sc_module_name name)
         }
     }
 
-    // -- DMA + memory_zeroer (data-accelerator CSR + DMA paths) ------------
-    // CSR path: fabric's 64-bit `to_data_accel_ctrl` initiator is a single-
-    // bind socket, but both DMA and memory_zeroer live in the RTL's shared
-    // 0xC003_8000..0xC0040000 data-accelerator CSR window, so they fan out
-    // through a shared 2-entry addr_router that rebases each absolute window
-    // down to the IP's 0-based register offsets (and adapts 64->32).
+    // -- DMA + memory_zeroer (CSR + DMA paths) -----------------------------
+    // CSR path: the DMA sits on the fabric's data-accelerator port and the
+    // zeroer on its internal CSR crossbar; each addr_router rebases the
+    // absolute window down to the IP's 0-based register offsets.
     fabric.to_data_accel_ctrl.bind(daccel_router.tgt);
-    daccel_router.add_route(0, memory_zeroer_cfg::DEFAULT_BASE_ADDR,
+    daccel_router.add_route(0, A_DMA, dma_cfg::WINDOW_SIZE, "dma");
+    daccel_router.out[0].bind(dma_.reg_socket);
+    fabric.to_zeroer_ctrl.bind(zeroer_router.tgt);
+    zeroer_router.add_route(0, memory_zeroer_cfg::DEFAULT_BASE_ADDR,
                             memory_zeroer_cfg::WINDOW_SIZE, "memory_zeroer");
-    daccel_router.out[0].bind(zeroer.reg_socket);
-    daccel_router.add_route(1, A_DMA, dma_cfg::WINDOW_SIZE, "dma");
-    daccel_router.out[1].bind(dma_.reg_socket);
+    zeroer_router.out[0].bind(zeroer.reg_socket);
     // DMA path: both smc_dma and the memory_zeroer DMA master drive the fabric's
     // multi-bind 64-bit `data_accel_in` target with absolute addresses the fabric
     // re-decodes; the width adapter is verbatim (no rebase) because addresses

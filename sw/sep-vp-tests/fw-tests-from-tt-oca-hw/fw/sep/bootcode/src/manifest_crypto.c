@@ -263,7 +263,6 @@ uint32_t verify_payload_hash(const manifest_t *m)
 // ---------------------------------------------------------------------------
 
 // Read encryption class_key from fuse (32 bytes = 8 × 32-bit words).
-// SEP_EFUSE_MAP_CLASS_KEY_REG_ADDR = 0x10930064
 static void get_enc_key(uint8_t *key)
 {
     for (uint32_t i = 0; i < FUSE_KEY_LENGTH / 4u; ++i) {

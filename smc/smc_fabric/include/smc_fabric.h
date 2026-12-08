@@ -98,8 +98,8 @@ public:
     // do not forward to an external module.  The sockets still exist so a
     // testbench can bind stubs and observe traffic if desired.
     //
-    // to_cpu_ctrl / to_mailbox / to_dft_csr are forwarded to bound downstream
-    // modules in the usual way.
+    // to_cpu_ctrl / to_mailbox / to_dft_csr / to_zeroer_ctrl are forwarded to
+    // bound downstream modules in the usual way.
     // -----------------------------------------------------------------------
     tlm_utils::simple_initiator_socket<smc_fabric, 64> to_cpu_ctrl            {"to_cpu_ctrl"};
     tlm_utils::simple_initiator_socket<smc_fabric, 64> to_aR_ctrl             {"to_aR_ctrl"};
@@ -109,6 +109,7 @@ public:
     tlm_utils::simple_initiator_socket<smc_fabric, 64> to_outbound_filter_ctrl{"to_outbound_filter_ctrl"};
     tlm_utils::simple_initiator_socket<smc_fabric, 64> to_mailbox             {"to_mailbox"};
     tlm_utils::simple_initiator_socket<smc_fabric, 64> to_dft_csr             {"to_dft_csr"};
+    tlm_utils::simple_initiator_socket<smc_fabric, 64> to_zeroer_ctrl         {"to_zeroer_ctrl"};
 
     // -----------------------------------------------------------------------
     // System NoC output
@@ -362,28 +363,23 @@ private:
     static constexpr uint32_t FRONT_CLINT_BEU_END  = 0xC802'0000u;
 
     // data_accel_ctrl (AXI4) — smc_local_xbar_pkg.sv
-    // DATA_ACCEL_CTRL_DMA_ZEROER_{BASE,SIZE} = 0xC003_8000 / 0x1000, so the
-    // window ends at 0xC003_9000 and no longer overlaps cpu_ctrl.
-    static constexpr uint32_t DACCEL_DMA_ZEROER_BASE = 0xC003'8000u;  // DMA + zeroer ctrl
-    static constexpr uint32_t DACCEL_DMA_ZEROER_END  = 0xC003'9000u;
+    // The DMA_CTRL page; it ends at 0xC003_9000 and does not overlap cpu_ctrl.
+    static constexpr uint32_t DACCEL_DMA_BASE = 0xC003'8000u;
+    static constexpr uint32_t DACCEL_DMA_END  = 0xC003'9000u;
 
     // periph_reg (AXI4-Lite 32) — smc_local_xbar_pkg.sv
-    // PERIPH_REG_PERIPH_MAIN_{BASE,SIZE} = 0xC000_2000 / 0x9800.
+    // SMC_RESET_UNIT through the end of the SMC_MISC_WRAP page (includes
+    // smc_pwm at 0xC000_C000 and smc_misc_wrap at 0xC000_D000).
     static constexpr uint32_t PERIPH_MAIN_BASE = 0xC000'2000u;
-    static constexpr uint32_t PERIPH_MAIN_END  = 0xC000'B800u;
-
-    // smc_pwm: SMC_TOP_SMC_PWM_{BASE_ADDR,SIZE} = 0xC000_C000 / 0x804, a
-    // peripheral-port range of its own beside periph_main.
-    static constexpr uint32_t PWM_BASE = 0xC000'C000u;
-    static constexpr uint32_t PWM_END  = 0xC000'C804u;
+    static constexpr uint32_t PERIPH_MAIN_END  = 0xC000'E000u;
 
     // VP-ONLY: AOU CSR park.  The AOU is not part of smc_top, so it has no RTL
-    // slot; it is parked in the unmapped gap above smc_pwm and routed to the
-    // peripheral port.  This window is the single deliberate deviation from
+    // slot; it is parked in the unmapped gap above smc_misc_wrap and routed to
+    // the peripheral port.  This window is the single deliberate deviation from
     // smc_local_xbar_pkg.sv — every other range in this file is the RTL value.
     // Remove it if the AOU ever gains a real slot.
-    static constexpr uint32_t AOU_PARK_BASE = 0xC000'D000u;
-    static constexpr uint32_t AOU_PARK_END  = 0xC000'E000u;
+    static constexpr uint32_t AOU_PARK_BASE = 0xC000'E000u;
+    static constexpr uint32_t AOU_PARK_END  = 0xC000'F000u;
     static constexpr uint32_t PERIPH_EXT_BASE  = 0xC040'0000u;
     static constexpr uint32_t PERIPH_EXT_END   = 0xC080'0000u;
     // OCA I3C wraps live above the DMA window (smc_top.rdl); routed to
@@ -396,12 +392,11 @@ private:
     static constexpr uint32_t DFD_REGS_END  = 0xC026'0000u;
 
     // local_reg → internal AXI-Lite sub-crossbar — smc_internal_axi_lite_xbar_pkg.sv
-    // DFX_CSR_DFX_CSR_{BASE,SIZE} = 0xC000_B800 / 0x800 (also LOCAL_REG_DFX_CTRL
-    // in smc_local_xbar_pkg.sv).  Decoded ahead of PERIPH_MAIN in route_local().
-    static constexpr uint32_t DFT_CSR_BASE   = 0xC000'B800u;
-    static constexpr uint32_t DFT_CSR_END    = 0xC000'C000u;
+    // Every target but the mailbox occupies one 4 KiB page.
     static constexpr uint32_t SMC_BASE_CONFIG_BASE = 0xC001'0000u;
-    static constexpr uint32_t SMC_BASE_CONFIG_END  = 0xC001'2000u;
+    static constexpr uint32_t SMC_BASE_CONFIG_END  = 0xC001'1000u;
+    static constexpr uint32_t ZEROER_CTRL_BASE = 0xC001'1000u;  // memory zeroer CSRs
+    static constexpr uint32_t ZEROER_CTRL_END  = 0xC001'2000u;
     static constexpr uint32_t AR_CTRL_BASE   = 0xC001'2000u;  // alias remap CSRs
     static constexpr uint32_t AR_CTRL_END    = 0xC001'3000u;
     static constexpr uint32_t MR_CTRL_BASE   = 0xC001'3000u;  // M-mode remap CSRs
@@ -412,6 +407,8 @@ private:
     static constexpr uint32_t IB_FILTER_END  = 0xC001'6000u;
     static constexpr uint32_t OB_FILTER_BASE = 0xC001'6000u;  // outbound filter CSRs
     static constexpr uint32_t OB_FILTER_END  = 0xC001'7000u;
+    static constexpr uint32_t DFT_CSR_BASE   = 0xC001'7000u;  // DFX_CTRL
+    static constexpr uint32_t DFT_CSR_END    = 0xC001'8000u;
     static constexpr uint32_t MAILBOX_BASE   = 0xC001'8000u;
     static constexpr uint32_t MAILBOX_END    = 0xC003'8000u;
 

@@ -27,25 +27,27 @@ extern int printf(const char *format, ...);
 /* Register map                                                         */
 /* ------------------------------------------------------------------ */
 #define EFUSE_BASE  0x10930000u
+#define EFUSE_CTRL_BASE  (EFUSE_BASE + 0x000u)
+#define EFUSE_MAP_BASE   (EFUSE_BASE + 0x800u)
 
 /* SEP_EFUSE_MAP */
-#define EFUSE_LOCKS_LO      (EFUSE_BASE + 0x000u)
-#define EFUSE_LOCKS_HI      (EFUSE_BASE + 0x004u)
-#define EFUSE_LC_STATE      (EFUSE_BASE + 0x00Cu)
-#define EFUSE_SBOOT_DIS     (EFUSE_BASE + 0x010u)
-#define EFUSE_SIP_DIS_LO    (EFUSE_BASE + 0x018u)
-#define EFUSE_SIP_DIS_HI    (EFUSE_BASE + 0x01Cu)
-#define EFUSE_SYS_DIS_LO    (EFUSE_BASE + 0x020u)
-#define EFUSE_SYS_DIS_HI    (EFUSE_BASE + 0x024u)
-#define EFUSE_CHIPLET_UID_BASE (EFUSE_BASE + 0x0CCu)  /* [8] words */
-#define EFUSE_STATUS_RPT    (EFUSE_BASE + 0x16Cu)
+#define EFUSE_LOCKS_LO      (EFUSE_MAP_BASE + 0x000u)
+#define EFUSE_LOCKS_HI      (EFUSE_MAP_BASE + 0x004u)
+#define EFUSE_LC_STATE      (EFUSE_MAP_BASE + 0x00Cu)
+#define EFUSE_SBOOT_DIS     (EFUSE_MAP_BASE + 0x010u)
+#define EFUSE_SIP_DIS_LO    (EFUSE_MAP_BASE + 0x018u)
+#define EFUSE_SIP_DIS_HI    (EFUSE_MAP_BASE + 0x01Cu)
+#define EFUSE_SYS_DIS_LO    (EFUSE_MAP_BASE + 0x020u)
+#define EFUSE_SYS_DIS_HI    (EFUSE_MAP_BASE + 0x024u)
+#define EFUSE_CHIPLET_UID_BASE (EFUSE_MAP_BASE + 0x0CCu)  /* [8] words */
+#define EFUSE_STATUS_RPT    (EFUSE_MAP_BASE + 0x16Cu)
 
 /* EFUSE_INTERFACE_CTRL */
-#define EFUSE_STATUS          (EFUSE_BASE + 0x400u)
-#define EFUSE_PROGRAM_CTRL      (EFUSE_BASE + 0x404u)
-#define EFUSE_READ_CTRL       (EFUSE_BASE + 0x408u)
-#define EFUSE_PROGRAM_RD_DATA (EFUSE_BASE + 0x40Cu)
-#define EFUSE_READ_RD_DATA    (EFUSE_BASE + 0x410u)
+#define EFUSE_STATUS          (EFUSE_CTRL_BASE + 0x00u)
+#define EFUSE_PROGRAM_CTRL    (EFUSE_CTRL_BASE + 0x04u)
+#define EFUSE_READ_CTRL       (EFUSE_CTRL_BASE + 0x08u)
+#define EFUSE_PROGRAM_RD_DATA (EFUSE_CTRL_BASE + 0x0Cu)
+#define EFUSE_READ_RD_DATA    (EFUSE_CTRL_BASE + 0x10u)
 
 /* EFUSE_PROGRAM_CTRL bits. Bits [15:0] are the bit address within the array. */
 #define WC_PROGRAM_DATA     (1u << 16)

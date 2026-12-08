@@ -437,8 +437,8 @@ och_sep_ss::och_sep_ss(sc_module_name name, BasicOptions& opt_in)
         // halts with ROM_ERR_DFT_GATE_BLOCKED before it reaches C. It checks both
         // arms: mem_repair_success, then mbist_done followed by mbist_pass, with
         // mbist_abort clear. Bit positions are dfx_ctrl_status.rdl; the offset is
-        // SMC_DFX_CTRL_STATUS_SMU_OFFSET in sep_smc_interface.h.
-        constexpr uint64_t SMC_DFX_CTRL_STATUS = 0xB800;
+        // SMC_DFX_CTRL_STATUS_SMU_OFFSET in sep_smc_map.h.
+        constexpr uint64_t SMC_DFX_CTRL_STATUS = 0x17000;
         const uint32_t dfx_status = (1u << 0)    // mem_repair_done
                                   | (1u << 1)    // mem_repair_success
                                   | (1u << 4)    // mbist_done

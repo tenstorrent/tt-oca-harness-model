@@ -431,6 +431,16 @@ void smc_fabric::route_local(tlm::tlm_generic_payload& trans,
         return;
     }
 
+    // --- Memory zeroer CSRs (forwarded downstream) ---
+    if (a >= ZEROER_CTRL_BASE && a < ZEROER_CTRL_END) {
+        SIM_LOG_TRACE(this,
+            "route_local " << tlm_cmd_str(trans) << " addr=0x" << std::hex << a
+            << " -> to_zeroer_ctrl");
+        to_zeroer_ctrl->b_transport(trans, delay);
+        delay += sc_core::sc_time(cfg_.reg_access_ns, sc_core::SC_NS);
+        return;
+    }
+
     // --- SMC base config window (fabric global CSRs) ---
     if (a >= SMC_BASE_CONFIG_BASE && a < SMC_BASE_CONFIG_END) {
         SIM_LOG_TRACE(this,
@@ -730,7 +740,7 @@ smc_fabric::local_decode(uint32_t a)
         (a >= FRONT_CLINT_BEU_BASE && a < FRONT_CLINT_BEU_END))
         return &to_front_port;
 
-    if (a >= DACCEL_DMA_ZEROER_BASE && a < DACCEL_DMA_ZEROER_END)
+    if (a >= DACCEL_DMA_BASE && a < DACCEL_DMA_END)
         return &to_data_accel_ctrl;
 
     if (a >= DFD_REGS_BASE && a < DFD_REGS_END)
@@ -739,7 +749,6 @@ smc_fabric::local_decode(uint32_t a)
     if ((a >= PERIPH_MAIN_BASE && a < PERIPH_MAIN_END) ||
         (a >= PERIPH_EXT_BASE  && a < PERIPH_EXT_END)  ||
         (a >= PERIPH_I3C_BASE  && a < PERIPH_I3C_END)  ||
-        (a >= PWM_BASE         && a < PWM_END)         ||
         // VP-only AOU park — see AOU_PARK_BASE in the header.
         (a >= AOU_PARK_BASE    && a < AOU_PARK_END))
         return &to_periph;

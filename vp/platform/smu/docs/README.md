@@ -85,7 +85,7 @@ Example (from `sw/smu-vp-tests/smu-link-test/`):
 ```
 
 The SEP drives its eFuse lifecycle to the SMC, as in `smu.sv`: the SMC's
-`CHIP_CONFIG.LC_STATE` (`0xC000_290C`) reads the SEP fuse's `LC_STATE` code
+`CHIP_CONFIG.LC_STATE` (`0xC000_D10C`) reads the SEP fuse's `LC_STATE` code
 `{~lc, lc}`, from start of simulation and after every change to the fuse, so a
 lifecycle transition the SEP makes reaches the SMC. Standalone `smc-vp` has no
 SEP and reads the register's reset value, `0x0F`.

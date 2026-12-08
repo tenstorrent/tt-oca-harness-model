@@ -245,21 +245,13 @@ public:
     width_adapter<64, 32>       wa_scratch{"wa_scratch"};
     width_adapter<64, 32>       wa_plic{"wa_plic"};
     width_adapter<64, 32>       wa_clint{"wa_clint"};
-    // DMA and memory_zeroer share the fabric's single (simple, single-bind)
-    // `to_data_accel_ctrl` initiator socket -- both live in the RTL's
-    // 0xC003_8000..0xC0040000 data-accelerator CSR window (see
-    // DACCEL_DMA_ZEROER_BASE/_END in smc_fabric.h) -- so their CSR targets
-    // fan out through a shared 2-entry addr_router instead of each binding
-    // to_data_accel_ctrl directly (which only the first bind would win):
-    //  - out[0] "memory_zeroer": rebases the absolute 0xC003_82xx window to
-    //    the IP's 0-based register offsets (and adapts 64->32).  A plain
-    //    width_adapter would NOT rebase, so the IP would see 0xC003_8200
-    //    instead of offset 0 and reject every access.
-    //  - out[1] "dma": rebases the absolute 0xC003_80xx window the same way
-    //    (dma::normalize_addr() also tolerates absolute addresses, so this
-    //    is belt-and-suspenders, not strictly required); dma_.reg_socket is
-    //    already 32-bit, so out[1] binds it directly (no width_adapter).
-    addr_router<64, 32>         daccel_router{"daccel_router", 2};
+    // CSR targets of the fabric's `to_data_accel_ctrl` (DMA) and
+    // `to_zeroer_ctrl` (memory_zeroer) initiators.  Each 1-entry addr_router
+    // rebases the absolute window to the IP's 0-based register offsets and
+    // adapts 64->32.  A plain width_adapter would NOT rebase, so the zeroer
+    // would see 0xC001_1000 instead of offset 0 and reject every access.
+    addr_router<64, 32>         daccel_router{"daccel_router", 1};
+    addr_router<64, 32>         zeroer_router{"zeroer_router", 1};
     // Separately, both the DMA master and the memory_zeroer DMA master drive the
     // fabric's multi-bind 64-bit `data_accel_in` target; a width_adapter converts
     // the zeroer's 32-bit initiator to the 64-bit fabric target.  Addresses stay
