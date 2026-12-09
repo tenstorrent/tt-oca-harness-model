@@ -300,23 +300,23 @@ int sc_main(int, char**)
     EXPECT_EQ(value, 0u);
     EXPECT_EQ(p.raw(tlm::TLM_READ_COMMAND, dma_cfg::status_offset(0), 4, &value),
               tlm::TLM_OK_RESPONSE);
-    EXPECT_EQ(value, 0u);
+    EXPECT_EQ(value, 0xFFu);
     EXPECT_EQ(p.raw(tlm::TLM_READ_COMMAND, dma_cfg::done_offset(1), 4, &value),
               tlm::TLM_OK_RESPONSE);
     EXPECT_EQ(value, 0u);
     EXPECT_EQ(p.raw(tlm::TLM_READ_COMMAND, dma_cfg::status_offset(1), 4, &value),
               tlm::TLM_OK_RESPONSE);
-    EXPECT_EQ(value, 0u);
+    EXPECT_EQ(value, 0xFFu);
 
     // hold_busy: STATUS_n reads busy on every channel; the default instance does not.
     for (unsigned ch : {0u, 7u, 15u}) {
         uint32_t st = 0;
         EXPECT_EQ(pb.raw(tlm::TLM_READ_COMMAND, dma_cfg::status_offset(ch), 4, &st),
                   tlm::TLM_OK_RESPONSE);
-        EXPECT_EQ(st, 1u);
+        EXPECT_EQ(st, 0x1FFu);
         EXPECT_EQ(p.raw(tlm::TLM_READ_COMMAND, dma_cfg::status_offset(ch), 4, &st),
                   tlm::TLM_OK_RESPONSE);
-        EXPECT_EQ(st, 0u);
+        EXPECT_EQ(st, 0xFFu);
     }
 
     if (g_failures == 0) {

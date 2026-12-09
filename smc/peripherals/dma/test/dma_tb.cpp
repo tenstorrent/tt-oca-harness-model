@@ -233,7 +233,7 @@ struct tb : sc_core::sc_module {
     {
         std::cout << "test_reset_values\n";
         EXPECT_EQ(drv.read32(dma_cfg::OFF_CONFIG), 0u);
-        EXPECT_EQ(drv.read32(dma_cfg::OFF_STATUS_0), 0u);
+        EXPECT_EQ(drv.read32(dma_cfg::OFF_STATUS_0), 0xFFu);
         EXPECT_EQ(drv.read32(dma_cfg::OFF_NEXT_ID_0), 0u);
         EXPECT_EQ(drv.read32(dma_cfg::OFF_DONE_0), 0u);
         EXPECT_EQ(drv.read32(dma_cfg::OFF_DST_ADDRESS_LO), 0u);
@@ -362,11 +362,11 @@ struct tb : sc_core::sc_module {
 
         sc_core::wait(1, sc_core::SC_NS);
         EXPECT_EQ(drv.read32(dma_cfg::done_offset(2)), done_before);
-        EXPECT_EQ(drv.read32(dma_cfg::status_offset(2)), 1u);
+        EXPECT_EQ(drv.read32(dma_cfg::status_offset(2)), 0x1FFu);
 
         sc_core::wait(5, sc_core::SC_NS);
         EXPECT_EQ(drv.read32(dma_cfg::done_offset(2)), done_before + 1);
-        EXPECT_EQ(drv.read32(dma_cfg::status_offset(2)), 0u);
+        EXPECT_EQ(drv.read32(dma_cfg::status_offset(2)), 0xFFu);
 
         for (uint64_t i = 0; i < len; ++i) {
             EXPECT_EQ(mem.data[dst + i], static_cast<unsigned char>(0x50u + i));
@@ -396,7 +396,7 @@ struct tb : sc_core::sc_module {
         // After scheduling, the transfer thread needs a delta to finish.
         sc_core::wait(5, sc_core::SC_NS);
         EXPECT_EQ(drv.read32(dma_cfg::OFF_DONE_0), 2u);
-        EXPECT_EQ(drv.read32(dma_cfg::OFF_STATUS_0), 0u);
+        EXPECT_EQ(drv.read32(dma_cfg::OFF_STATUS_0), 0xFFu);
     }
 
     void test_two_channels()
@@ -501,7 +501,7 @@ struct tb : sc_core::sc_module {
 
         // A failed transfer must not be reported as completed.
         EXPECT_EQ(drv.read32(dma_cfg::OFF_DONE_0), 4u);
-        EXPECT_EQ(drv.read32(dma_cfg::OFF_STATUS_0), 0u);
+        EXPECT_EQ(drv.read32(dma_cfg::OFF_STATUS_0), 0xFFu);
     }
 
     void test_decode_miss()

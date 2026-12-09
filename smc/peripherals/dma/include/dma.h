@@ -32,10 +32,10 @@
  * Offset  Name                Access  Description
  * ───────────────────────────────────────────────────────────────────────────
  * 0x000   CONFIG              rw      Transfer configuration (iDMA backend opts)
- * 0x004   STATUS_0            r       Channel 0 busy / backend status
- * 0x008   STATUS_1            r       Channel 1 busy / backend status
- *  ...    STATUS_N            r       Channel N busy / backend status (N=0..15)
- * 0x040   STATUS_15           r       Channel 15 busy / backend status
+ * 0x004   STATUS_0            r       Channel 0: [7:0] ready, [8] command in progress
+ * 0x008   STATUS_1            r       Channel 1: [7:0] ready, [8] command in progress
+ *  ...    STATUS_N            r       Channel N: [7:0] ready, [8] command in progress (N=0..15)
+ * 0x040   STATUS_15           r       Channel 15: [7:0] ready, [8] command in progress
  * 0x048   NEXT_ID_0           r       Read starts channel 0 transfer; returns ID
  * 0x050   NEXT_ID_1           r       Read starts channel 1 transfer; returns ID
  *  ...    NEXT_ID_N           r       Read starts channel N transfer; returns ID
