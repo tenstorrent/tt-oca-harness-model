@@ -23,10 +23,11 @@ rom:
 sep:
 	$(MAKE) -f sep.mk
 
-# smu-vp resolves init_file from the SEP ini's directory, so the path is absolute.
+# An overlay on the base SMC ini. smu-vp resolves init_file from the SEP ini's directory, so
+# the path is absolute.
 smc.ini: $(BASE_SMC_INI)
-	sed 's#^dut.bootrom.init_file *:.*#dut.bootrom.init_file : $(CURDIR)/$(ROM_IMAGE)#' $< > $@
-	grep -q '^dut.bootrom.init_file : /' $@
+	printf '@include %s\n[string]\ndut.bootrom.init_file : %s\n' "$(abspath $<)" \
+	  "$(CURDIR)/$(ROM_IMAGE)" > $@
 
 sim: all
 	$(VP) smc.ini none $(SEP_INI) smu_rom_boot_sep $(SIM_TIME_MS)

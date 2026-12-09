@@ -58,12 +58,16 @@ re-read on every transaction.
 |`size_bytes` |`0x10000` |RAM size (non-zero multiple of 8)
 |`init_file` |`""` |Optional preload; empty = zero-fill
 |`init_file_format` |`"auto"` |`hex`, `bin`, or `auto`
+|`init_offset` |`0` |Byte offset the preload lands at; the RAM below it stays zero
 |`access_delay_ns` |2.0 |Annotated TLM access delay
 |`ecc_enabled` |true |Injection / single-bit scrub
 |===
 
 `size_bytes == 0`, not a multiple of 8, or `access_delay_ns < 0` is
-`SC_REPORT_FATAL`.
+`SC_REPORT_FATAL`. So is an `init_offset` that is not a multiple of 8,
+is not below `size_bytes`, or is set without an `init_file`. Preload
+data that would run past the end of the RAM is fatal unless it is zero,
+for both hex words and binary bytes.
 
 ====== Modeling gaps versus RTL
 

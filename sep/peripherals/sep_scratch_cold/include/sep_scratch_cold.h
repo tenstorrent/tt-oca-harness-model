@@ -7,6 +7,8 @@
 #include "reg_param.h"
 #include "reg_logger.h"
 #include <cstdint>
+#include <functional>
+#include <string>
 
 #ifndef REG_DEFAULT_VERBOSITY
 #define REG_DEFAULT_VERBOSITY 2
@@ -25,15 +27,24 @@ public:
 
     explicit sep_scratch_cold_ip(sc_module_name n);
 
+    /// Called with each word a bus write stores in SCRATCH[1] (the status channel), after the
+    /// store and whether or not the status printer is enabled. Null removes the listener.
+    void set_status_listener(std::function<void(uint32_t)> listener) { status_listener_ = std::move(listener); }
+
     // CCI parameters — controllable via accellera_config.ini
     regmodel::Param<bool> sim_out_enable;
     regmodel::Param<bool> sep_status_enable;
+    /// Name table for firmware ID 0x02 status words (TSV rows or C #defines). Empty keeps the
+    /// shared table for every ID. A relative path is relative to the .ini that set it.
+    regmodel::Param<std::string> sep_status_bl1_names;
     regmodel::Param<int>  verbosity;
     RegLogger             logger;
 
 private:
     void cold_reset_handler();
+    void load_bl1_names(const std::string& path);
 
     virt_console::VirtConsoleDecoder vconsole_decoder_;
     sep_status_report::StatusDecoder     status_decoder_;
+    std::function<void(uint32_t)>        status_listener_;
 };

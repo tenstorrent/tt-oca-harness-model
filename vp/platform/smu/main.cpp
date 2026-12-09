@@ -111,11 +111,21 @@ void parse_ini(const std::string& path)
         if (t0 == std::string::npos) continue;
         std::string t = line.substr(t0);
         if (t.empty() || t[0] == '#') continue;
-        if (t[0] == '@') {
+        if (t[0] == '@') {                                // @include <path>
             std::istringstream ss(t.substr(1));
-            std::string inc; ss >> inc;
+            std::string directive, inc;
+            ss >> directive >> inc;
+            if (directive != "include" || inc.empty()) {
+                std::cerr << "ERROR: " << path << ": expected '@include <path>', got '" << t
+                          << "'\n";
+                std::exit(1);
+            }
             std::string ip = inc;
-            if (!ip.empty() && ip[0] != '/') ip = dir + "/" + ip;
+            if (ip[0] != '/') ip = dir + "/" + ip;
+            if (!std::ifstream(ip)) {
+                std::cerr << "ERROR: " << path << ": cannot open included ini '" << ip << "'\n";
+                std::exit(1);
+            }
             parse_ini(ip);
             continue;
         }

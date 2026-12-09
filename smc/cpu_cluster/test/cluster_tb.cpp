@@ -383,6 +383,62 @@ private:
 // ---------------------------------------------------------------------------
 // Test bench root (one elaboration, one sc_start — same pattern as plic_tb)
 // ---------------------------------------------------------------------------
+// knob_rig: a one-hart cluster built from `cfg`, with every port bound and
+// hart 0 spinning on a jump-to-self, so a test can drive the test knobs
+// through `ctrl` alone.
+// ---------------------------------------------------------------------------
+struct knob_rig : sc_core::sc_module
+{
+    static constexpr uint64_t RESET_PC = 0x80;
+
+    smc::smc_cpu_cluster     cluster;
+    smc_test::TlmRamStub     data{"data"};
+    smc_test::TlmRamStub     mmio{"mmio"};
+    smc_test::TlmRamStub     ifetch{"ifetch"};
+    smc_test::ctrl_initiator ctrl{"ctrl"};
+    sc_core::sc_signal<bool> irq_sw{"irq_sw"}, irq_timer{"irq_timer"}, irq_ext{"irq_ext"};
+    sc_core::sc_signal<bool> beu_nmi{"beu_nmi"};
+    sc_core::sc_signal<bool> wdt_sticky{"wdt_sticky"}, rst_primary_n{"rst_primary_n"};
+    sc_core::sc_signal<bool> wdt_first{"wdt_first"}, wdt_second{"wdt_second"};
+
+    knob_rig(sc_core::sc_module_name n, const smc::smc_cpu_cluster::config& cfg)
+        : sc_module(n), cluster("cluster", cfg)
+    {
+        cluster.data.bind(data.socket);
+        cluster.mmio.bind(mmio.socket);
+        cluster.ifetch.bind(ifetch.socket);
+        ctrl.socket.bind(cluster.ctrl);
+        cluster.irq_sw[0](irq_sw);
+        cluster.irq_timer[0](irq_timer);
+        cluster.irq_ext[0](irq_ext);
+        cluster.beu_nmi_in[0](beu_nmi);
+        cluster.wdt_timeout_cluster_i[0].bind(wdt_sticky);
+        cluster.rst_primary_n_i.bind(rst_primary_n);
+        cluster.wdt_first_timeout_o.bind(wdt_first);
+        cluster.wdt_second_timeout_o.bind(wdt_second);
+        rst_primary_n.write(true);
+        cluster.hart(0).mem_write(RESET_PC, 4, smc_test::OP_J_SELF);
+    }
+
+    static smc::smc_cpu_cluster::config cfg_with(
+        const std::function<void(smc::smc_cpu_cluster::config&)>& set)
+    {
+        auto c = smc_test::make_default_cluster_cfg(1, RESET_PC);
+        set(c);
+        return c;
+    }
+};
+
+// SMC scratch register offsets in the ctrl window and the values the knobs use.
+static constexpr uint64_t kScratch3  = 0x080 + 3 * 8;
+static constexpr uint64_t kScratch8  = 0x080 + 8 * 8;
+static constexpr uint64_t kScratch9  = 0x080 + 9 * 8;
+static constexpr uint64_t kScratch13 = 0x080 + 13 * 8;
+static constexpr uint64_t kScratch14 = 0x080 + 14 * 8;
+static constexpr uint32_t kParkRequest = 0x50524B31u;
+static constexpr uint32_t kManifestOffset = 0x11000u;
+
+// ---------------------------------------------------------------------------
 struct cluster_tb_top : sc_core::sc_module
 {
     static constexpr unsigned NHARTS   = 4;
@@ -468,6 +524,18 @@ struct cluster_tb_top : sc_core::sc_module
     smc_test::Watchdog wd;
 
     ScratchpadSramStub           scratchpad;
+
+    knob_rig manifest_rig{"manifest_rig", knob_rig::cfg_with([](auto& c) {
+        c.inject_manifest_offset = kManifestOffset;
+    })};
+    knob_rig park_manifest_rig{"park_manifest_rig", knob_rig::cfg_with([](auto& c) {
+        c.inject_manifest_offset    = kManifestOffset;
+        c.inject_park_with_manifest = true;
+    })};
+    knob_rig fault_rig{"fault_rig", knob_rig::cfg_with([](auto& c) {
+        c.drop_park_request = true;
+        c.inject_smc_zone   = "0x1000,0x20000";
+    })};
     sc_core::sc_signal<bool>     sram_rst_n;
 
 #ifdef SMC_HAVE_PLIC
@@ -1691,6 +1759,83 @@ struct cluster_tb_top : sc_core::sc_module
             ctrl.write32(kScratch2, pack_ascii('Z'));
 
             pass("virt console on ctrl SCRATCH[2]");
+        }
+
+        // --- test knobs on the SMC scratch registers -------------------------
+        {
+            // Off by default: the plain cluster stores what it is given.
+            ctrl.write32(kScratch9, 0x5u);
+            EXPECT_EQ(ctrl.read32(kScratch9), 0x5u);
+            EXPECT_EQ(ctrl.read32(kScratch8), 0u);
+            ctrl.write32(kScratch3, kParkRequest);
+            EXPECT_EQ(ctrl.read32(kScratch3), kParkRequest);
+            ctrl.write32(kScratch3, 0u);
+            ctrl.write32(kScratch9, 0u);
+
+            // A scratch register is 32 bits in an 8-byte slot: its upper word reads 0 and
+            // a write there leaves the register alone.
+            ctrl.write32(kScratch13, 0x6400u);
+            EXPECT_EQ(ctrl.read32(kScratch13 + 4), 0u);
+            ctrl.write32(kScratch13 + 4, 0xFFFFFFFFu);
+            EXPECT_EQ(ctrl.read32(kScratch13), 0x6400u);
+            EXPECT_EQ(ctrl.read32(kScratch13 + 4), 0u);
+            ctrl.write32(kScratch13, 0u);
+            pass("scratch upper words read 0 and ignore writes");
+
+            // inject_manifest_offset: nothing until SRAM_INIT and BUFFER_READY
+            // are both set, then scratch 8 and MANIFEST_READY once.
+            auto& m = manifest_rig.ctrl;
+            m.write32(kScratch9, 0x1u);
+            EXPECT_EQ(m.read32(kScratch8), 0u);
+            EXPECT_EQ(m.read32(kScratch9), 0x1u);
+            m.write32(kScratch9, 0x5u);
+            EXPECT_EQ(m.read32(kScratch8), kManifestOffset);
+            EXPECT_EQ(m.read32(kScratch9), 0x7u);
+            EXPECT_EQ(m.read32(kScratch3), 0u);
+            m.write32(kScratch8, 0xAAAAu);
+            m.write32(kScratch9, 0x5u);
+            EXPECT_EQ(m.read32(kScratch8), 0xAAAAu);
+            EXPECT_EQ(m.read32(kScratch9), 0x5u);
+            pass("inject_manifest_offset fires once, after both bits are set");
+
+            // BUFFER_READY before SRAM_INIT, and the park request with it.
+            auto& p = park_manifest_rig.ctrl;
+            p.write32(kScratch9, 0x4u);
+            EXPECT_EQ(p.read32(kScratch8), 0u);
+            EXPECT_EQ(p.read32(kScratch3), 0u);
+            p.write32(kScratch9, 0x5u);
+            EXPECT_EQ(p.read32(kScratch8), kManifestOffset);
+            EXPECT_EQ(p.read32(kScratch9), 0x7u);
+            EXPECT_EQ(p.read32(kScratch3), kParkRequest);
+            pass("inject_park_with_manifest writes the park request with the manifest");
+
+            // drop_park_request discards writes to scratch 3 only;
+            // inject_smc_zone replaces what is written to scratch 13 and 14.
+            auto& f = fault_rig.ctrl;
+            f.write32(kScratch3, kParkRequest);
+            EXPECT_EQ(f.read32(kScratch3), 0u);
+            f.write32(kScratch8, 0x1234u);
+            EXPECT_EQ(f.read32(kScratch8), 0x1234u);
+            f.write32(kScratch13, 0x66400u);
+            f.write32(kScratch14, 0xF4C00u);
+            EXPECT_EQ(f.read32(kScratch13), 0x1000u);
+            EXPECT_EQ(f.read32(kScratch14), 0x20000u);
+            f.write32(kScratch9, 0x5u);
+            EXPECT_EQ(f.read32(kScratch8), 0x1234u);
+            pass("drop_park_request and inject_smc_zone");
+
+            uint32_t start = 0, size = 0;
+            EXPECT_TRUE(smc::smc_cpu_cluster::parse_smc_zone("0x1000,0x20000", start, size));
+            EXPECT_EQ(start, 0x1000u);
+            EXPECT_EQ(size, 0x20000u);
+            EXPECT_TRUE(smc::smc_cpu_cluster::parse_smc_zone("4096, 8192", start, size));
+            EXPECT_EQ(start, 4096u);
+            EXPECT_EQ(size, 8192u);
+            for (const char* bad : {"", "0x1000", "0x1000,", ",0x10", "a,b", "1,2,3",
+                                    "0x1000,0x100000000"}) {
+                EXPECT_TRUE(!smc::smc_cpu_cluster::parse_smc_zone(bad, start, size));
+            }
+            pass("inject_smc_zone value parsing");
         }
 
         wd.cancel();

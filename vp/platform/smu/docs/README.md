@@ -128,6 +128,43 @@ The shipped `config/smc_smu_vp.ini` widens `smu_xbar.sep_region_size` to
 `0x4000_0000` (so SMC CPU accesses to the global apertures route into the
 fabric instead of the cluster's stubbed data socket).
 
+### Test knobs
+
+These settings stand in for an agent or a fault that `smu-vp` does not model. All are
+test-only and off by default; none has a hardware counterpart. Each component documents
+its own in detail.
+
+| Setting | Stands in for | Effect |
+|---|---|---|
+| `dut.scratchpad_ram.init_offset` | An external host staging a boot image in SMC SRAM | The preload image lands at this byte offset |
+| `dut.cluster.inject_manifest_offset` | An OCCP host's `AuthenticateImage` | On the first write that leaves scratch 9 with SRAM_INIT and BUFFER_READY, write scratch 8 (the manifest's offset in SMC SRAM) and set MANIFEST_READY |
+| `dut.cluster.inject_park_with_manifest` | The ROM parking hart 0 after `AuthenticateImage` | With the above, also write the park request to scratch 3 |
+| `dut.cluster.drop_park_request` | A ROM that never sees the SEP's park request | Bus writes to scratch 3 are discarded |
+| `dut.cluster.inject_smc_zone` | A ROM that publishes a wrong SEP-safe zone | `"<start>,<size>"` replaces what is written to scratch 13 and 14 |
+| `dut.dma.hold_busy` | An SMC data accelerator that never goes idle | Every DMA `STATUS_n` reads busy |
+| `och_sep_ss1.test.poke_on_status` | An agent corrupting state at a precise step | One 32-bit bus write, as the SEP CPU, when a named status is posted |
+| `och_sep_ss1.test.warm_reset_on_status` | The SMC watchdog's `rst_wdt_n` | A SEP warm reset when a named status is posted |
+| `och_sep_ss1.scratch_cold.sep_status.bl1_names` | (decoder only) | Names firmware ID `0x02` status words from the given table |
+
+### PROD and TEST_DEV configurations
+
+`config/sep_smu_config.ini` forces `och_sep_ss1.sep_debug` on, so the SEP inbound filter is
+bypassed whatever the lifecycle. Two configurations include it and drop that override, so
+the bypass follows the sensed fuse lifecycle as it does on silicon:
+
+| SEP ini | Fuse image | Inbound filter from the SMC |
+|---|---|---|
+| `config/sep_smu_prod_config.ini` | `config/sep_efuse_prod.preload` (LC_STATE `0xE1`) | Blocks until firmware programs it |
+| `config/sep_smu_test_dev_config.ini` | `config/sep_efuse_test_dev.preload` (LC_STATE `0xF0`) | Bypassed (feat_ctrl `sep_debug`) |
+
+The preloads are generated from the tt-oca-harness RTL eFuse TOMLs, so both platforms boot
+the same fuse contents. Each preload's header names its source TOML, the harness commit and
+the generator. `sw/smu-vp-tests/smu-prod-lifecycle-test` and `smu-test-dev-lifecycle-test`
+run on them; a test selects a SEP ini with a `sep.ini` link, which the runner resolves.
+
+A store the filter refuses aborts the run: Whisper asserts when an SMC store gets an error
+response, while a refused load returns 0 with a `memRead failed` line.
+
 ### SMC scratchpad caveat
 
 The SMC fabric's coarse FRONT_SPM decode starts at `0xC004_0000`, but the

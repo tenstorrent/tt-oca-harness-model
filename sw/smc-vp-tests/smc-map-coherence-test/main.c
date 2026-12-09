@@ -40,6 +40,8 @@ extern int printf(const char *fmt, ...);
 #define PWM_REGWEN_RESET    0x1u
 #define PWM_PWM_EN          0x0Cu
 
+#define SMC_DFX_CTRL_STATUS_SMU 0xC0017000ULL
+
 #define AOU_IP_VERSION      0x00u
 #define AOU_IP_VERSION_EXP  0x00010000u
 
@@ -167,6 +169,10 @@ int main(void)
     expect_eq("EFUSE_MAP stub", REG_READ(SMC_EFUSE_MAP_BASE),
               SMC_STUB_MAGIC_EFUSE_MAP);
     expect_eq("DTP stub", REG_READ(SMC_DTP_CTRL_BASE), SMC_STUB_MAGIC_DTP);
+
+    /* DFX_CTRL_STATUS_SMU: memory repair done and successful, MBIST done and passed. Both boot
+     * ROMs gate on these bits, and the SEP reads them through its SMC window. */
+    expect_eq("DFX status", REG_READ(SMC_DFX_CTRL_STATUS_SMU), 0x113u);
 
     /* ---- Negative: vacated slots must not answer as their old owner --- */
     printf("Vacated pre-realignment slots:\n");

@@ -116,6 +116,9 @@ struct dma_cfg {
     double   transfer_delay_ns = 0.0;
     unsigned max_burst_bytes = 64;
     uint64_t base_addr = 0;
+    /// Test only: every STATUS_n reads busy, standing in for a data accelerator
+    /// that does not go idle. Transfers are unaffected.
+    bool     hold_busy = false;
 
     static constexpr uint64_t WINDOW_SIZE = 0x138;
 
@@ -159,6 +162,7 @@ protected:
            cci::cci_param<double>                             transfer_delay_ns_p_;
            cci::cci_param<unsigned, cci::CCI_IMMUTABLE_PARAM> max_burst_bytes_p_;
            cci::cci_param<uint64_t, cci::CCI_IMMUTABLE_PARAM> base_addr_p_;
+           cci::cci_param<bool, cci::CCI_IMMUTABLE_PARAM>     hold_busy_p_;
 
 public:
     SC_HAS_PROCESS(dma);

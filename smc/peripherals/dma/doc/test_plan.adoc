@@ -55,6 +55,7 @@ Sources: `test/dma_tb.cpp`, `dma_neg_tb.cpp`.
 |N4 |RO/trigger writes |STATUS/NEXT_ID/DONE write ignored |Negative
 |N5 |Zero length |NEXT_ID returns 0 |Negative
 |N6 |copy_chunk fail |Src-read / dst-write error paths |Negative
+|N7 |`hold_busy` |Every STATUS_n reads busy; the default instance reads idle |Positive
 |===
 
 ====== Platform firmware tests

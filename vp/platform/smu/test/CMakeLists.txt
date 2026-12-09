@@ -121,8 +121,9 @@ smc_detect_systemc_cxx_std()
 add_executable(smu_interconnect_tb smu_interconnect_tb.cpp)
 
 target_include_directories(smu_interconnect_tb PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../inc          # smu_axi_xbar.h, axi_window_remap.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../common/include)  # sim_log.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../inc                               # smu_axi_xbar.h, axi_window_remap.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../common/include           # sim_log.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../sep/utils/tlm_extensions) # sep_axi_extension.h
 
 target_link_libraries(smu_interconnect_tb PRIVATE SystemC::systemc SystemC::cci)
 

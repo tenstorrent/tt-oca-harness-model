@@ -62,6 +62,7 @@ Channel count, burst size, and base are immutable. Delays are mutable.
 |`transfer_delay_ns` |0.0 |Per data-move annotated delay
 |`max_burst_bytes` |64 |Max bytes per master `b_transport`
 |`base_addr` |0 |Absolute decode; 0 accepts offset-only benches
+|`hold_busy` |false |Test only: every STATUS_n reads busy, standing in for a data accelerator that does not go idle; transfers are unaffected
 |===
 
 `num_channels` outside 1..16 or `max_burst_bytes == 0` is

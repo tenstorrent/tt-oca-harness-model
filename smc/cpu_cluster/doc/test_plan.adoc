@@ -54,6 +54,7 @@ Source: `test/cluster_tb.cpp`. Names are the `[PASS]` titles.
 |17 |core reset that changes during the hart's quantum sync |Hart 0 resets itself with a slow store, so it reaches the reset with local time: a level hold released inside the in-reset sync, and a whole pulse that runs inside the sync before the hart parks, each restart it at its new `RESET_VECTOR` |Positive
 |18 |NMI wake |`inject_nmi` |Positive
 |19 |ctrl access widths, fast-mem edge, and batch step branches |Widths / edges |Mixed
+|20 |scratch test knobs |Off by default; `inject_manifest_offset` fires once, only after SRAM_INIT and BUFFER_READY in either order, and not again; `inject_park_with_manifest` adds the park request; `drop_park_request` discards SCRATCH[3] writes only; `inject_smc_zone` replaces SCRATCH[13]/[14]; zone value parsing accepts `<start>,<size>` and rejects other forms |Positive / negative
 |===
 
 ====== Platform firmware tests

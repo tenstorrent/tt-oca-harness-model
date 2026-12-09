@@ -84,9 +84,9 @@ public:
 //
 // Sections: [bool] [int] [uint] [string].  Lines: `key : value`.
 // `#` comments, blank lines skipped.  `@include other.ini` recurses relative
-// to the ini's directory.  Keys are full hierarchical CCI names (e.g.
-// "dut.cluster.reset_pc").  Uses in-house CCI INI parsing (SMC never used
-// the former CSML config loader).
+// to the ini's directory; an include that cannot be opened is fatal.  Keys
+// are full hierarchical CCI names (e.g. "dut.cluster.reset_pc").  Uses
+// in-house CCI INI parsing (SMC never used the former CSML config loader).
 // ---------------------------------------------------------------------------
 void parse_ini(const std::string& path);
 
@@ -142,11 +142,21 @@ void parse_ini(const std::string& path)
         if (h == std::string::npos) continue;            // blank
         if (line[h] == '#' || line[h] == ';') continue;   // comment
         std::string t = line.substr(h);
-        if (t[0] == '@') {                                // @include
+        if (t[0] == '@') {                                // @include <path>
             std::istringstream ss(t.substr(1));
-            std::string inc; ss >> inc;
+            std::string directive, inc;
+            ss >> directive >> inc;
+            if (directive != "include" || inc.empty()) {
+                std::cerr << "ERROR: " << path << ": expected '@include <path>', got '" << t
+                          << "'\n";
+                std::exit(1);
+            }
             std::string ip = inc;
-            if (!ip.empty() && ip[0] != '/') ip = dir + "/" + ip;
+            if (ip[0] != '/') ip = dir + "/" + ip;
+            if (!std::ifstream(ip)) {
+                std::cerr << "ERROR: " << path << ": cannot open included ini '" << ip << "'\n";
+                std::exit(1);
+            }
             parse_ini(ip);
             continue;
         }

@@ -56,6 +56,9 @@ Names follow the cases in `test/scratchpad_ram_tb.cpp`.
 |N14 |dbg_read32 |Happy / misaligned / OOB |Positive
 |N15 |ecc_enabled=false |Injection is a no-op |Positive
 |N16 |dbg_clear_ecc_errors |Recovers uncorrectable read |Positive
+|N17–N19 |init_offset loads |Hex and bin land at the offset; offset 0 loads from the base |Positive
+|N20–N21 |init_offset overflow |Non-zero hex or bin data past the end is fatal; a zero bin tail is tolerated |Negative / positive
+|N22–N24 |init_offset validation |Offset not below the size, not a multiple of 8, or without a file is fatal |Negative
 |===
 
 ====== Platform firmware tests

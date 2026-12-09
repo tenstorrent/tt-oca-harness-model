@@ -2,7 +2,7 @@
 
 - Version: 2.1
 - Release date: 15-Aug-2026
-- Notes updated: 28-Oct-2026
+- Notes updated: 03-Dec-2026
 - Release name: release_2.1
 
 # Release Details
@@ -64,6 +64,28 @@ Platforms: `smc-vp`, `sep-vp`, `smu-vp`.
 - **Default eFuse image**: `default_efuse.preload` places its fields at the RTL word
   offsets, after `LOCKS_SPARE`. The SEP now boots `sep-vp` and `smu-vp` in TEST_DEV;
   before, `LC_STATE` read 0 and the lifecycle was invalid.
+- **Test knobs for boot scenarios**: test-only settings, off by default, that stand
+  in for agents the platforms do not model. Each is documented with its component.
+  - `dut.cluster.inject_manifest_offset` and `inject_park_with_manifest`: an OCCP
+    host's `AuthenticateImage` publishing a manifest in SMC SRAM, optionally parking
+    hart 0 as the ROM does afterwards.
+  - `dut.cluster.drop_park_request`: hart 0 never sees the SEP's park request.
+  - `dut.cluster.inject_smc_zone`: a different SEP-safe zone in scratch 13 and 14.
+  - `dut.dma.hold_busy`: an SMC data accelerator that never goes idle.
+  - `och_sep_ss1.test.poke_on_status`: one bus write when a named status is posted.
+  - `och_sep_ss1.test.warm_reset_on_status`: a SEP warm reset, as the SMC watchdog
+    causes, at a named status.
+- **SMC SRAM preload offset**: `dut.scratchpad_ram.init_offset` loads the preload
+  image at an offset. A binary image that runs past the end of the RAM is now
+  fatal unless the excess is zero, as a hex image already was; before, it was
+  truncated silently.
+- **BL1 status names**: `sep_status.bl1_names` names the status words of firmware ID
+  `0x02` from a table read at start-up, so `[SEP_STATUS]` shows SEP BL1's names
+  rather than the boot ROM's.
+- **PROD and TEST_DEV SEP configurations**: `vp/platform/smu/config/sep_smu_prod_config.ini`
+  and `sep_smu_test_dev_config.ini` load fuse images generated from the
+  `tt-oca-harness` eFuse TOMLs and leave `sep_debug` off, so the SEP inbound filter
+  follows the lifecycle: it blocks the SMC under PROD.
 - **Ubuntu CI host**: `ci.yml` runs on Ubuntu 24.04 instead of 22.04. Ubuntu 22.04's
   `gcc-riscv64-unknown-elf` (GCC 10) cannot assemble Zba, Zbb or Zbs.
 

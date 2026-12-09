@@ -48,6 +48,7 @@ BOOST_DIR=/opt/homebrew/opt/boost \
 | `sep-entropy-pool-test/` | Entropy pool STATUS/DATA + PIC 37–39 via EDN endpoint 2 |
 | `sep-aon-timer-test/` | AON Timer peripheral test |
 | `sep-efuse-test/` | eFuse / OTP peripheral test |
+| `sep-test-knobs-test/` | Platform test knobs `test.poke_on_status` and `test.warm_reset_on_status`, from a config the test derives |
 | `sep-mailbox-test/` | Mailbox peripheral test |
 | `sep-kmac-dv-test/` | KMAC design-verification test |
 | `sep-spi-test/` | SPI controller test |

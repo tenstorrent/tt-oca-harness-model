@@ -34,6 +34,16 @@ namespace {
 // their packed console words to
 // (tt-oca-harness: hw/sys/smc/bootrom/prod/lib/src/virt_console.c).
 constexpr unsigned kVConsoleScratchIdx = 2;
+// Coordination scratch registers and values (SMC Boot ROM smc_rom_defs.h).
+constexpr unsigned kScratchParkReq      = 3;
+constexpr unsigned kScratchManifestAddr = 8;
+constexpr unsigned kScratchStatusToSep  = 9;
+constexpr unsigned kScratchSepSafeStart = 13;
+constexpr unsigned kScratchSepSafeSize  = 14;
+constexpr uint32_t kStatusSramInit      = 1u << 0;
+constexpr uint32_t kStatusManifestReady = 1u << 1;
+constexpr uint32_t kStatusBufferReady   = 1u << 2;
+constexpr uint32_t kParkRequestValue    = 0x50524B31u;  // "PRK1"
 
 // RESET_CTRL and CORE_RESET_PULSE_COUNT fields (cpu_ctrl.rdl).
 constexpr unsigned kMaxHarts             = 4;
@@ -94,12 +104,35 @@ smc_cpu_cluster::smc_cpu_cluster(sc_core::sc_module_name name,
                          "to ctrl SCRATCH[2] and print them as [SMC_VCONSOLE] lines.")
     , clk_smc_period_ns_p_("clk_smc_period_ns", cfg.clk_smc_period_ns,
                            "SMC clock period in ns; times the reset pulse counts.")
+    , inject_manifest_offset_p_("inject_manifest_offset", cfg.inject_manifest_offset,
+                                "Test only: stand-in for an OCCP host's AuthenticateImage. "
+                                "Once SCRATCH[9] has SRAM_INIT and BUFFER_READY set, write "
+                                "SCRATCH[8] = this manifest offset and set MANIFEST_READY. 0 is off.")
+    , inject_park_with_manifest_p_("inject_park_with_manifest", cfg.inject_park_with_manifest,
+                                   "Test only: with inject_manifest_offset, also write the park "
+                                   "request to SCRATCH[3].")
+    , drop_park_request_p_("drop_park_request", cfg.drop_park_request,
+                           "Test only: discard bus writes to SCRATCH[3] (park request).")
+    , inject_smc_zone_p_("inject_smc_zone", cfg.inject_smc_zone,
+                         "Test only: \"<start>,<size>\" stored in SCRATCH[13]/[14] in place "
+                         "of what is written there. Empty is off.")
     , qk_(num_harts_p_.get_value())
 {
     // Virtual console on ctrl SCRATCH[2]. Line-buffered: the ROM emits at most
     // three characters per write, so only whole lines are printed. The CCI
     // enable flag is re-read on each write (mutable); this is the initial
     // value only.
+    if (inject_park_with_manifest_p_.get_value() && inject_manifest_offset_p_.get_value() == 0) {
+        SC_REPORT_FATAL(this->name(), "inject_park_with_manifest needs inject_manifest_offset");
+    }
+    if (!inject_smc_zone_p_.get_value().empty()) {
+        if (!parse_smc_zone(inject_smc_zone_p_.get_value(), zone_start_, zone_size_)) {
+            SC_REPORT_FATAL(this->name(), ("inject_smc_zone is not \"<start>,<size>\": '" +
+                                     inject_smc_zone_p_.get_value() + "'").c_str());
+        }
+        zone_inject_ = true;
+    }
+
     vconsole_decoder_.set_enabled(vconsole_enable_p_.get_value());
     vconsole_decoder_.set_emit([](const std::string& line) {
         std::cout << "[SMC_VCONSOLE] " << line << std::endl;
@@ -550,6 +583,49 @@ void smc_cpu_cluster::end_of_simulation()
     vconsole_decoder_.flush();
 }
 
+bool smc_cpu_cluster::parse_smc_zone(const std::string& text, uint32_t& start, uint32_t& size)
+{
+    const auto comma = text.find(',');
+    if (comma == std::string::npos) {
+        return false;
+    }
+    auto parse = [](const std::string& field, uint32_t& out) {
+        try {
+            std::size_t used = 0;
+            const unsigned long long v = std::stoull(field, &used, 0);
+            if (used != field.size() || v > 0xFFFFFFFFull) {
+                return false;
+            }
+            out = static_cast<uint32_t>(v);
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
+    return parse(text.substr(0, comma), start) && parse(text.substr(comma + 1), size);
+}
+
+void smc_cpu_cluster::apply_scratch_knobs(unsigned idx)
+{
+    if (zone_inject_ && idx == kScratchSepSafeStart) {
+        regs_.scratch[idx] = zone_start_;
+    }
+    if (zone_inject_ && idx == kScratchSepSafeSize) {
+        regs_.scratch[idx] = zone_size_;
+    }
+    const uint32_t ready = kStatusSramInit | kStatusBufferReady;
+    if (idx == kScratchStatusToSep && !manifest_injected_ &&
+        inject_manifest_offset_p_.get_value() != 0 &&
+        (regs_.scratch[idx] & ready) == ready) {
+        manifest_injected_ = true;
+        regs_.scratch[kScratchManifestAddr] = inject_manifest_offset_p_.get_value();
+        regs_.scratch[idx] |= kStatusManifestReady;
+        if (inject_park_with_manifest_p_.get_value()) {
+            regs_.scratch[kScratchParkReq] = kParkRequestValue;
+        }
+    }
+}
+
 void smc_cpu_cluster::ctrl_b_transport(tlm::tlm_generic_payload& trans,
                                        sc_core::sc_time& /*delay*/)
 {
@@ -685,7 +761,18 @@ void smc_cpu_cluster::ctrl_b_transport(tlm::tlm_generic_payload& trans,
 
     if (off >= 0x080 && off < 0x100) {
         const unsigned idx = unsigned((off - 0x080) / 8);
-        handle_u32(regs_.scratch[idx], /*ro*/ false);
+        // Each scratch register is 32 bits in an 8-byte slot: the upper word reads 0 and
+        // ignores writes, as the RTL's reserved bits do.
+        if ((off & 7) >= 4) {
+            if (is_read) store_u32(0);
+            trans.set_response_status(tlm::TLM_OK_RESPONSE);
+            return;
+        }
+        const bool dropped = idx == kScratchParkReq && drop_park_request_p_.get_value();
+        handle_u32(regs_.scratch[idx], /*ro*/ dropped);
+        if (trans.get_command() == tlm::TLM_WRITE_COMMAND) {
+            apply_scratch_knobs(idx);
+        }
         // SCRATCH[2] doubles as the production ROM's virtual console. Decode
         // after the store so the word seen matches what software reads back,
         // and only on writes -- a read must not re-emit the last line.
