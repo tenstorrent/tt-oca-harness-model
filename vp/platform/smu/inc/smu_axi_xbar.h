@@ -209,6 +209,8 @@ private:
 
     // Stamp SMC_SOURCE_ID onto unextended SMC->SEP transactions so the SEP
     // inbound filter sees the SMC originator without relabeling ext_in traffic.
+    // The SMC's direct path drives AxPROT[1] (NS) as the inverse of address
+    // bit 55, so an access is secure only when its address has bit 55 set.
     class smc_to_sep_stamp {
     public:
         smc_to_sep_stamp(bool active, tlm::tlm_generic_payload& trans)
@@ -216,6 +218,7 @@ private:
             , stamped_(active && trans.get_extension<sep::sep_axi_extension>() == nullptr)
         {
             ext_.source_id = sep::SMC_SOURCE_ID;
+            ext_.is_ns     = ((trans.get_address() >> 55) & 1u) == 0u;
             if (stamped_) trans_.set_extension(&ext_);
         }
         ~smc_to_sep_stamp()
