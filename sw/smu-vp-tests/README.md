@@ -66,7 +66,7 @@ UART0, SEP on the virtconsole) and neither prints FAIL.
 | Producer | Address | Path | Consumer-visible address |
 |---|---|---|---|
 | SEP | `0x4006_1000` / `0x4006_1004` | SEP bus → `smc_global` (forward) → `sep_ext_to_smc_axi` → remap (−`0x4000_0000`) → `sep_axi_in` → fabric alias | SMC scratchpad `0xC006_1000` / `0xC006_1004` |
-| SMC | `0x6000_8000` | cluster mmio → fabric outbound → `output_axi` → xbar (SEP aperture hit) → `sep_in` → SEP inbound remap (−`0x5000_0000`) | SEP SRAM `0x1000_8000` |
+| SMC | `0x5000_8000` | cluster mmio → fabric outbound → `output_axi` → xbar (SEP aperture hit) → `sep_in` → SEP inbound remap (−`0x5000_0000` + `0x1000_0000`) | SEP SRAM `0x1000_8000` |
 
 Note the SMC scratchpad sits at `0xC006_0000`, not `0xC004_0000` (the
 `0xC004_0000` slot is the boot ROM) — see the caveat in

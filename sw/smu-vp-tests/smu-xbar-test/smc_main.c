@@ -17,7 +17,7 @@ extern int printf(const char *fmt, ...);
 #define SEP_DATA_OFF        0x2000u
 #define SEP_ACK_OFF         0x2004u
 
-#define SEP_SRAM_SHARED     0x60009000ULL   /* sep_global 0x50000000 + local 0x10009000 */
+#define SEP_SRAM_SHARED     0x50009000ULL   /* sep_global 0x50000000 + (local 0x10009000 - 0x10000000) */
 
 #define XBAR_DATA_PATTERN       0x13579BDFu
 #define XBAR_SMC_TO_SEP_CMD     0xC001CAFEu

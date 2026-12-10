@@ -218,10 +218,6 @@ int sc_main(int argc, char** argv)
         broker.set_preset_cci_value("och_sep_ss1.smc_global.forward_en", cci::cci_value(true));
         broker.set_preset_cci_value("och_sep_ss1.sep_global_base",
                                     cci::cci_value(uint64_t(0x5000'0000ULL)));
-        const cci::cci_value xbar_sep_size =
-            broker.get_preset_cci_value("smu_xbar.sep_region_size");
-        if (xbar_sep_size.is_uint64() || xbar_sep_size.is_number())
-            broker.set_preset_cci_value("och_sep_ss1.sep_region_size", xbar_sep_size);
         broker.set_preset_cci_value("smu_xbar.smc_global_base",
                                     cci::cci_value(uint64_t(0x4000'0000ULL)));
         broker.set_preset_cci_value("och_sep_ss1.smc_global_base",
