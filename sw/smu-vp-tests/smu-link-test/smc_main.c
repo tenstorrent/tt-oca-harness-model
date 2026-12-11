@@ -15,13 +15,12 @@
  *
  * Path under test #2 (outbound): SMC -> SEP over the SMU crossbar.  This
  * firmware writes a response word to the SEP global aperture at
- * 0x6000_8000 (= sep_global_base 0x5000_0000 + SEP-local SRAM 0x1000_8000),
+ * 0x5000_8000 (offset 0x8000 of the aperture at sep_global_base 0x5000_0000),
  * which routes:  cluster mmio -> fabric outbound -> output_axi -> smu_xbar
- * (sep aperture hit) -> sep_in -> SEP inbound remap (- 0x5000_0000) ->
+ * (sep aperture hit) -> sep_in -> SEP inbound remap (- 0x5000_0000 + 0x1000_0000) ->
  * SEP SRAM 0x1000_8000, where the SEP firmware polls it.
  *
- * Requires smc_smu_vp.ini settings: dut.cluster.mmio_lo = 0x40000000 and
- * smu_xbar.sep_region_size = 0x20000000 (aperture covers the SRAM alias).
+ * Requires the smc_smu_vp.ini setting dut.cluster.mmio_lo = 0x40000000.
  */
 #include "smc_common.h"
 
@@ -36,7 +35,7 @@ extern int printf(const char *fmt, ...);
 #define SEP_DOORBELL_OFF    0x1004u
 
 /* SEP SRAM mailbox, addressed through the SMU global aperture. */
-#define SEP_SRAM_MAILBOX    0x60008000ULL
+#define SEP_SRAM_MAILBOX    0x50008000ULL
 
 #define MAGIC_SEP2SMC       0x5E92CA11u
 #define MAGIC_DOORBELL      0xD00BEE11u

@@ -95,8 +95,11 @@ csrng_model::csrng_model(sc_module_name n)
     m_cmd_ready = false;  // Disabled until CTRL.ENABLE written
     m_cmd_ack = false;
     m_cmd_status = CMD_SUCCESS;
+    m_sw_cmd_status = CMD_SUCCESS;
     m_current_instance = 0;
     m_command_in_progress = false;
+    m_sw_collecting = false;
+    m_sw_cmd_pending = false;
 
     // Initialize GENBITS output state
     m_genbits_valid = false;
@@ -151,7 +154,7 @@ csrng_model::hw_app_handler::hw_app_handler(csrng_model& owner, unsigned instanc
 
 bool csrng_model::hw_app_handler::is_ready()
 {
-    return owner_.m_cmd_ready && !owner_.m_command_in_progress;
+    return owner_.module_enabled() && !owner_.m_command_in_progress;
 }
 
 uint32_t csrng_model::hw_app_handler::get_ack_status()
@@ -163,6 +166,12 @@ void csrng_model::hw_app_handler::send_command(const uint32_t* words,
                                                uint32_t count,
                                                uint32_t& ack_status)
 {
+    // The engine runs one command at a time. A request from a thread waits for
+    // the command in progress, as the RTL arbiter holds a request until granted.
+    while (owner_.m_command_in_progress &&
+           sc_core::sc_get_current_process_handle().proc_kind() == sc_core::SC_THREAD_PROC_)
+        sc_core::wait(owner_.m_cmd_done_event);
+
     if (words == nullptr || count == 0 || count > 13 || !is_ready()) {
         raise_exception(CMD_INVALID_CMD_SEQ);
         ack_status = last_ack_;
@@ -183,7 +192,6 @@ void csrng_model::hw_app_handler::send_command(const uint32_t* words,
     }
     owner_.m_additional_data_count = clen;
     owner_.m_command_in_progress = true;
-    owner_.m_cmd_ready = false;
     owner_.m_cmd_status = CMD_SUCCESS;
     owner_.process_command();
     last_ack_ = static_cast<uint32_t>(owner_.m_cmd_status);
@@ -195,7 +203,7 @@ void csrng_model::hw_app_handler::send_command(const uint32_t* words,
 void csrng_model::hw_app_handler::raise_exception(uint32_t ack)
 {
     last_ack_ = ack;
-    if (static_cast<DT>(owner_.CTRL.ENABLE) == 0x6u)
+    if (owner_.module_enabled())
         owner_.HW_EXC_STS |= 1u << (instance_ - 1u);  // instance 0 is the SW app
     owner_.m_intr_hw_inst_exc = true;
     owner_.intr_update_event.notify(SC_ZERO_TIME);
@@ -207,27 +215,23 @@ csrng_model::genbits_handler::genbits_handler(csrng_model& owner)
 
 bool csrng_model::genbits_handler::has_data()
 {
-    return owner_.m_genbits_valid;
+    return !owner_.m_hw_genbits_queue.empty();
 }
 
 void csrng_model::genbits_handler::receive_genbits(uint32_t words[4],
                                                   bool& fips_compliant)
 {
-    if (words == nullptr || !owner_.m_genbits_valid) {
+    if (words == nullptr || owner_.m_hw_genbits_queue.empty()) {
         if (words != nullptr) {
             std::fill_n(words, 4, 0u);
         }
         fips_compliant = false;
         return;
     }
-    std::copy(owner_.m_genbits_buffer.begin(), owner_.m_genbits_buffer.end(), words);
-    fips_compliant = owner_.m_genbits_fips;
-    if (!owner_.m_genbits_block_queue.empty()) {
-        owner_.m_genbits_buffer = owner_.m_genbits_block_queue.front();
-        owner_.m_genbits_block_queue.pop();
-    } else {
-        owner_.m_genbits_valid = false;
-    }
+    const auto& block = owner_.m_hw_genbits_queue.front();
+    std::copy(block.first.begin(), block.first.end(), words);
+    fips_compliant = block.second;
+    owner_.m_hw_genbits_queue.pop();
 }
 
 void csrng_model::genbits_handler::provide_genbits(const uint32_t[4], bool)
@@ -273,8 +277,11 @@ void csrng_model::reset_process()
         m_cmd_ready = false;  // Disabled until CTRL.ENABLE=0x6
         m_cmd_ack = false;
         m_cmd_status = CMD_SUCCESS;
+        m_sw_cmd_status = CMD_SUCCESS;
         m_current_instance = 0;
         m_command_in_progress = false;
+        m_sw_collecting = false;
+        m_sw_cmd_pending = false;
 
         // Reset all DRBG instances
         for (int i = 0; i < 3; i++) {
@@ -289,6 +296,9 @@ void csrng_model::reset_process()
         // Clear block queue
         while (!m_genbits_block_queue.empty()) {
             m_genbits_block_queue.pop();
+        }
+        while (!m_hw_genbits_queue.empty()) {
+            m_hw_genbits_queue.pop();
         }
         m_previous_genbits_64 = 0;
 
@@ -410,6 +420,21 @@ void csrng_model::command_fsm_process()
         // Wait for command FSM event
         wait(cmd_fsm_event);
 
+        if (m_sw_cmd_pending) {
+            while (m_command_in_progress)
+                wait(m_cmd_done_event);
+            m_sw_cmd_pending = false;
+            m_current_instance = 0;  // Software commands go to Instance 0
+            m_current_command = m_sw_command;
+            m_additional_data = m_sw_additional_data;
+            m_additional_data_count = m_sw_additional_count;
+            m_command_in_progress = true;
+            m_cmd_status = CMD_SUCCESS;
+            m_cmd_fsm_state = CommandFSMState::COMMAND_DISPATCH;
+            MAIN_SM_STATE = MAIN_SM_CMD_DISPATCH;
+            process_command();
+        }
+
         // Process based on current FSM state
         switch (m_cmd_fsm_state) {
             case CommandFSMState::IDLE:
@@ -418,9 +443,7 @@ void csrng_model::command_fsm_process()
                 break;
 
             case CommandFSMState::COMMAND_DISPATCH:
-                // Dispatch command to appropriate handler
                 MAIN_SM_STATE = MAIN_SM_CMD_DISPATCH;
-                process_command();
                 break;
 
             case CommandFSMState::ENTROPY_REQUEST:
@@ -517,7 +540,10 @@ bool csrng_model::generate_random_blocks(int instance_num, uint32_t num_blocks)
                 (random_block[i*4 + 3] << 24);
         }
 
-        m_genbits_block_queue.push(block_words);
+        if (instance_num == 0)
+            m_genbits_block_queue.push(block_words);
+        else
+            m_hw_genbits_queue.push({block_words, inst.compliance_flag != 0});
 
         sc_time delay = sc_time(10, SC_US);
         m_qk.inc(delay);
@@ -1151,11 +1177,8 @@ void csrng_model::process_command()
         m_cmd_status = CMD_INVALID_ACMD;
         RECOV_ALERT_STS.CMD_STAGE_INVALID_ACMD_ALERT = 1;
         trigger_recov_alert();
-        m_command_in_progress = false;
-        m_cmd_ack = true;
-        m_cmd_ready = true;
         m_cmd_fsm_state = CommandFSMState::ERROR;
-
+        complete_command();
         return;  // Abort command processing
     }                     
 
@@ -1189,21 +1212,29 @@ void csrng_model::process_command()
             break;
     }
 
-    // Complete command
-    m_command_in_progress = false;
-    m_cmd_ack = true;
+    m_cmd_fsm_state = CommandFSMState::IDLE;
+    complete_command();
+    REG_INFO(2, logger) << "[CRNG] Command complete (status=" << m_cmd_status << ")" << std::endl;
+}
 
-    // The command-done interrupt belongs to the software application only.
-    // Hardware application completions are reported through their ack status.
+// The software application's ack, status and command-done interrupt report its
+// own commands only; a hardware application reads its status from the engine.
+void csrng_model::complete_command()
+{
+    m_command_in_progress = false;
     if (m_current_instance == 0) {
+        m_sw_cmd_status = m_cmd_status;
+        m_cmd_ack = true;
+        m_cmd_ready = true;
         m_intr_cmd_req_done = true;
         intr_update_event.notify(SC_ZERO_TIME);
     }
+    m_cmd_done_event.notify(SC_ZERO_TIME);
+}
 
-    m_cmd_ready = true;
-    m_cmd_fsm_state = CommandFSMState::IDLE;
-
-    REG_INFO(2, logger) << "[CRNG] Command complete (status=" << m_cmd_status << ")" << std::endl;
+bool csrng_model::module_enabled()
+{
+    return static_cast<DT>(CTRL.ENABLE) == 0x6u;
 }
 
 // =============================================================================
@@ -1279,43 +1310,36 @@ bool csrng_model::handle_write_CMD_REQ(DT value, DT write_mask)
     }
 
     // First write contains command header
-    if (!m_command_in_progress) {
-        m_current_command = value;
-        m_current_instance = 0;  // Software commands go to Instance 0
-        m_additional_data.fill(0);
-        m_additional_data_count = 0;
+    if (!m_sw_collecting) {
+        m_sw_command = value;
+        m_sw_additional_data.fill(0);
+        m_sw_additional_count = 0;
 
         // Extract clen to determine if additional value follows
         uint8_t clen = (value >> 4) & 0xF;
 
         if (clen > 0) {
             // Expecting additional value writes
-            m_command_in_progress = true;
+            m_sw_collecting = true;
             m_expected_additional_data = (clen > 12) ? 12 : clen;
             REG_INFO(2, logger) << "[CRNG] Expecting " << (int)m_expected_additional_data << " additional value words" << std::endl;
-        } else {
-            // No additional value, execute command immediately
-            m_cmd_ready = false;
-            m_cmd_ack = false;
-            m_cmd_fsm_state = CommandFSMState::COMMAND_DISPATCH;
-            cmd_fsm_event.notify(SC_ZERO_TIME);
+            return true;
         }
     } else {
         // Subsequent writes are additional value
-        if (m_additional_data_count < m_expected_additional_data) {
-            m_additional_data[m_additional_data_count++] = value;
-            REG_INFO(2, logger) << "[CRNG] Additional value[" << m_additional_data_count-1 << "] = 0x" << std::hex << value << std::dec << std::endl;
+        if (m_sw_additional_count < m_expected_additional_data) {
+            m_sw_additional_data[m_sw_additional_count++] = value;
+            REG_INFO(2, logger) << "[CRNG] Additional value[" << m_sw_additional_count-1 << "] = 0x" << std::hex << value << std::dec << std::endl;
         }
-
-        // Check if all additional value collected
-        if (m_additional_data_count >= m_expected_additional_data) {
-            // Execute command
-            m_cmd_ready = false;
-            m_cmd_ack = false;
-            m_cmd_fsm_state = CommandFSMState::COMMAND_DISPATCH;
-            cmd_fsm_event.notify(SC_ZERO_TIME);
-        }
+        if (m_sw_additional_count < m_expected_additional_data) return true;
+        m_sw_collecting = false;
     }
+
+    // The command is complete: queue it for the engine.
+    m_cmd_ready = false;
+    m_cmd_ack = false;
+    m_sw_cmd_pending = true;
+    cmd_fsm_event.notify(SC_ZERO_TIME);
     return true;
 }
 
@@ -1376,7 +1400,7 @@ bool csrng_model::handle_read_SW_CMD_STS(DT& value, DT read_mask)
     uint32_t status = 0;
     status |= (m_cmd_ready ? (1 << 1) : 0);   // CMD_RDY bit 1
     status |= (m_cmd_ack ? (1 << 2) : 0);      // CMD_ACK bit 2
-    status |= (m_cmd_status & 0x7) << 3;       // CMD_STS bits [5:3]
+    status |= (m_sw_cmd_status & 0x7) << 3;    // CMD_STS bits [5:3]
 
     value = status;
 
@@ -1760,8 +1784,9 @@ bool csrng_model::handle_write_CTRL(DT value, DT write_mask)
 
     // FSM state transitions based on ENABLE field
     if (enable) {
-        // ENABLE=0x6 → Transition to SW_CMD_RDY state
-        m_cmd_ready = true;
+        // ENABLE=0x6 → the software interface is ready unless its own command
+        // is still queued or running.
+        m_cmd_ready = !m_sw_cmd_pending && !(m_command_in_progress && m_current_instance == 0);
         m_cmd_fsm_state = CommandFSMState::IDLE;
         REG_INFO(1, logger) << "[CRNG] Module enabled: FSM ready for commands (CMD_RDY=1)" << std::endl;
         std::cout << "[DEBUG] handle_write_CTRL: ENABLE=true, m_cmd_ready=" << m_cmd_ready << std::endl;

@@ -51,8 +51,8 @@ sep_smn_outbound_axi -->[smu_axi_xbar]----> sys_axi_in / ext_out
   before catch-all traffic forwards (both cores ENABLED).
 * **SMC→SEP** — SMC CPU traffic to the SEP global aperture (default base
   `0x5000_0000`) exits via the fabric's `output_axi`, crosses the xbar to
-  `sep_in`, and the SEP's inbound remap subtracts `sep_global_base` to
-  produce a SEP-local bus address.
+  `sep_in`, and the SEP's inbound remap moves offset _n_ of the aperture to
+  SEP-local `0x1000_0000` + _n_.
 
 ## Building
 
@@ -120,11 +120,9 @@ default. Neither ISS overwrites a quantum already installed by `sc_main`.
 | `och_sep_ss1.smc_global.forward_en` | `true` | SEP SMC-window traffic forwards to the real SMC instead of the fallback stub |
 | `och_sep_ss1.sep_global_base` | `0x5000_0000` | SEP inbound remap base — forced equal to `smu_xbar.sep_global_base` (the RTL CSR contract) |
 | `smu_xbar.sep_global_base` / `smc_global_base` | `0x5000_0000` / `0x4000_0000` | crossbar aperture bases |
-| `smu_xbar.sep_region_size` / `smc_region_size` | 16 MiB defaults | applied *before* the SMC ini so `smc_smu_vp.ini` may widen them |
+| `smu_xbar.sep_region_size` / `smc_region_size` | 16 MiB | applied *before* the SMC ini; the SEP's `SEP_REGION_SIZE` is read-only at 16 MiB, and the crossbar reads it from `sep_region_size_o` when bound |
 
-The shipped `config/smc_smu_vp.ini` widens `smu_xbar.sep_region_size` to
-512 MiB (so the aperture covers the SEP SRAM alias at
-`0x5000_0000 + 0x1000_0000`) and lowers `dut.cluster.mmio_lo` to
+The shipped `config/smc_smu_vp.ini` lowers `dut.cluster.mmio_lo` to
 `0x4000_0000` (so SMC CPU accesses to the global apertures route into the
 fabric instead of the cluster's stubbed data socket).
 

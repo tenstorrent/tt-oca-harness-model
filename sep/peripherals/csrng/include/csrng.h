@@ -187,17 +187,28 @@ protected:
    /// @name Temporal Decoupling
    tlm_utils::tlm_quantumkeeper m_qk; ///< Quantum keeper for Loosely-Timed (LT) synchronization
 
-   /// @name Command FSM State
+   /// @name Command engine (shared by the software and hardware applications)
    CommandFSMState m_cmd_fsm_state;   ///< Current state of command FSM
-   bool m_cmd_ready;                  ///< Command interface ready flag
-   bool m_cmd_ack;                    ///< Command acknowledgment flag
-   CommandStatus m_cmd_status;        ///< Command status code
-   int m_current_instance;            ///< Currently selected instance
-   bool m_command_in_progress;        ///< Command collection in progress
-   uint32_t m_current_command;        ///< Current command header
-   std::array<uint32_t, 12> m_additional_data; ///< Additional data buffer
-   uint8_t m_additional_data_count;   ///< Count of additional data words received
-   uint8_t m_expected_additional_data; ///< Expected additional data words
+   CommandStatus m_cmd_status;        ///< Status of the command the engine ran last
+   int m_current_instance;            ///< Instance of the command being executed
+   bool m_command_in_progress;        ///< Engine is executing a command
+   uint32_t m_current_command;        ///< Header of the command being executed
+   std::array<uint32_t, 12> m_additional_data; ///< Additional data of that command
+   uint8_t m_additional_data_count;   ///< Count of additional data words
+   sc_event m_cmd_done_event;         ///< Notified when the engine finishes a command
+
+   /// @name Software application (CMD_REQ, SW_CMD_STS, GENBITS)
+   /// Held apart from the engine so a hardware application's command cannot
+   /// overwrite a software command being collected or waiting for the engine.
+   bool m_cmd_ready;                  ///< SW_CMD_STS.CMD_RDY
+   bool m_cmd_ack;                    ///< SW_CMD_STS.CMD_ACK
+   CommandStatus m_sw_cmd_status;     ///< SW_CMD_STS.CMD_STS
+   bool m_sw_collecting;              ///< Additional data words still expected
+   bool m_sw_cmd_pending;             ///< Complete command waiting for the engine
+   uint32_t m_sw_command;             ///< Command header written to CMD_REQ
+   std::array<uint32_t, 12> m_sw_additional_data; ///< Additional data written to CMD_REQ
+   uint8_t m_sw_additional_count;     ///< Additional data words received
+   uint8_t m_expected_additional_data; ///< Additional data words expected
 
    /// @name DRBG Instance State
    std::array<DRBGInstance, 3> m_drbg_instances; ///< DRBG instances (0=SW, 1-2=HW)
@@ -208,6 +219,8 @@ protected:
    int m_genbits_read_index;          ///< Sequential read pointer for GENBITS (0-3)
    std::array<uint32_t, 4> m_genbits_buffer; ///< 128-bit GENBITS buffer
    std::queue<std::array<uint32_t, 4>> m_genbits_block_queue; ///< Queue for multi-block generation (glen > 1)
+   /// Blocks generated for the hardware applications, read through genbits_export.
+   std::queue<std::pair<std::array<uint32_t, 4>, bool>> m_hw_genbits_queue;
    uint64_t m_previous_genbits_64;    ///< Previous 64-bit value for repetition check
 
    /// @name Internal State Read Control
@@ -364,6 +377,12 @@ protected:
     * @brief Processes current command
     */
    void process_command();
+
+   /// Ends the engine's current command and reports it to its application.
+   void complete_command();
+
+   /// CTRL.ENABLE is MuBi4True.
+   bool module_enabled();
 
    /**
     * @brief Executes command asynchronously in spawned thread context

@@ -2168,6 +2168,65 @@ void testbench::run_tests()
     }
     wait(20, SC_NS);
 
+    // A software command written while a hardware application's command is
+    // still generating runs after it, on instance 0, and each application gets
+    // its own acknowledgment and its own blocks.
+    report_test_start("SW command while a HW app command runs");
+    apply_reset();
+    m_test->register_write_32(csrng_basetest::CTRL_OFFSET, 0x9996);
+    wait(20, SC_NS);
+    m_crng->hw_app_export[0]->send_command(&instantiate, 1, ack);
+    bool arbitration_ok = (ack == 0);
+    const uint32_t hw_blocks = 8;
+    const uint32_t hw_generate = (hw_blocks << 12) | 0x3u;
+    uint32_t hw_ack = 0xFFu;
+    bool hw_done = false;
+    sc_core::sc_spawn([&]() {
+        m_crng->hw_app_export[0]->send_command(&hw_generate, 1, hw_ack);
+        hw_done = true;
+    });
+    wait(1, SC_US);
+    arbitration_ok = arbitration_ok && !hw_done;
+
+    auto poll = [&](uint32_t offset, uint32_t mask) {
+        uint32_t v = 0;
+        for (int i = 0; i < 1000; i++) {
+            m_test->register_read_32(offset, v);
+            if (v & mask) return v;
+            wait(1, SC_US);
+        }
+        return 0u;
+    };
+    const uint32_t cmd_rdy = 1u << 1, cmd_ack = 1u << 2, cmd_sts = 0x7u << 3;
+    m_test->register_write_32(csrng_basetest::CTRL_OFFSET, 0x9966);
+    arbitration_ok = arbitration_ok && poll(csrng_basetest::SW_CMD_STS_OFFSET, cmd_rdy) != 0;
+    m_test->register_write_32(csrng_basetest::CMD_REQ_OFFSET, 0x901);  // INSTANTIATE
+    uint32_t sts = poll(csrng_basetest::SW_CMD_STS_OFFSET, cmd_ack);
+    arbitration_ok = arbitration_ok && sts != 0 && (sts & cmd_sts) == 0;
+    arbitration_ok = arbitration_ok && poll(csrng_basetest::SW_CMD_STS_OFFSET, cmd_rdy) != 0;
+    m_test->register_write_32(csrng_basetest::CMD_REQ_OFFSET, 0x1903);  // GENERATE, 1 block
+    arbitration_ok = arbitration_ok && poll(csrng_basetest::GENBITS_VLD_OFFSET, 0x1u) != 0;
+    uint32_t sw_words[4] = {};
+    for (uint32_t& w : sw_words) m_test->register_read_32(csrng_basetest::GENBITS_OFFSET, w);
+    sts = poll(csrng_basetest::SW_CMD_STS_OFFSET, cmd_ack);
+    arbitration_ok = arbitration_ok && sts != 0 && (sts & cmd_sts) == 0 &&
+                     (sw_words[0] | sw_words[1] | sw_words[2] | sw_words[3]) != 0;
+
+    for (int i = 0; i < 1000 && !hw_done; i++) wait(1, SC_US);
+    uint32_t hw_received = 0;
+    while (m_crng->genbits_export->has_data()) {
+        m_crng->genbits_export->receive_genbits(words, fips);
+        hw_received++;
+    }
+    arbitration_ok = arbitration_ok && hw_done && hw_ack == 0 && hw_received == hw_blocks;
+    if (arbitration_ok) {
+        report_test_pass("SW command while a HW app command runs");
+    } else {
+        report_test_fail("SW command while a HW app command runs",
+                         "a command was lost or blocks crossed applications");
+    }
+    wait(20, SC_NS);
+
     // Print final test summary
     REG_INFO(1, logger) << "\n========================================"
                          << "\n       TEST SUITE SUMMARY"

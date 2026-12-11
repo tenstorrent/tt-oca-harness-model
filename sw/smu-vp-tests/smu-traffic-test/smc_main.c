@@ -9,7 +9,7 @@
 
 extern int printf(const char *fmt, ...);
 
-#define SEP_SRAM_BASE       0x6000A000ULL
+#define SEP_SRAM_BASE       0x5000A000ULL
 #define NBEATS              50u
 #define ARM_TOKEN           0xA11CED00u
 #define PATTERN(i)          (0xA5000000u + (i))
