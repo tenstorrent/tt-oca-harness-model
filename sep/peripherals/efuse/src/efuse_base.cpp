@@ -17,7 +17,7 @@ void efuse_base::reset_all_registers()
     for (size_t i = 0; i < 8; i++) RMA_SIP_TOKEN[i].reset();
     for (size_t i = 0; i < 8; i++) RMA_CHIPLET_TOKEN[i].reset();
     for (size_t i = 0; i < 8; i++) CLASS_KEY[i].reset();
-    CHIPLET_PUBK_REVOKE.reset();
+    PUBK_REVOKE.reset();
     for (size_t i = 0; i < 8; i++) BL1_VERSION[i].reset();
     for (size_t i = 0; i < 8; i++) BL2_VERSION[i].reset();
     for (size_t i = 0; i < 8; i++) CHIPLET_UID[i].reset();
@@ -36,6 +36,7 @@ void efuse_base::reset_all_registers()
     for (size_t i = 0; i < 8; i++) SEP_CHIPLET_ID[i].reset();
     for (size_t i = 0; i < 8; i++) SEP_SIP_ID[i].reset();
     for (size_t i = 0; i < 8; i++) SEP_SYS_ID[i].reset();
+    for (size_t i = 0; i < 2; i++) SIGNATURE_REVOKE[i].reset();
     for (size_t i = 0; i < 8; i++) SPARE0[i].reset();
     for (size_t i = 0; i < 8; i++) SPARE1[i].reset();
     for (size_t i = 0; i < 8; i++) SPARE2[i].reset();
@@ -43,10 +44,12 @@ void efuse_base::reset_all_registers()
     for (size_t i = 0; i < 8; i++) SPARE4[i].reset();
     for (size_t i = 0; i < 8; i++) SPARE5[i].reset();
     for (size_t i = 0; i < 8; i++) SPARE6[i].reset();
-    for (size_t i = 0; i < 8; i++) SPARE7[i].reset();
-    for (size_t i = 0; i < 8; i++) SPARE8[i].reset();
-    REQUIRED_SIGNERS.reset();
-    REQUIRED_ALGS.reset();
+    for (size_t i = 0; i < 4; i++) SPARE7[i].reset();
+    for (size_t i = 0; i < 2; i++) SPARE7_HI[i].reset();
+    for (size_t i = 0; i < 4; i++) VERIFIER_REVOKE[i].reset();
+    for (size_t i = 0; i < 2; i++) VERIFIER_VERSION[i].reset();
+    for (size_t i = 0; i < 2; i++) REQUIRED_SIGNERS[i].reset();
+    for (size_t i = 0; i < 2; i++) REQUIRED_ALGS[i].reset();
     STATUS_RPT.reset();
     SEP_ROM_CTRL.reset();
     SYSCLK_FREQ_MHZ.reset();
