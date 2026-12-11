@@ -52,7 +52,7 @@ public:
         RMA_SIP_TOKEN_READ         = 0xffffffff,
         RMA_CHIPLET_TOKEN_READ     = 0xffffffff,
         CLASS_KEY_READ             = 0xffffffff,
-        CHIPLET_PUBK_REVOKE_READ   = 0xffffffff,
+        PUBK_REVOKE_READ   = 0xffffffff,
         BL1_VERSION_READ           = 0xffffffff,
         BL2_VERSION_READ           = 0xffffffff,
         CHIPLET_UID_READ           = 0xffffffff,
@@ -76,6 +76,7 @@ public:
         SEP_CHIPLET_ID_READ        = 0xffffffff,
         SEP_SIP_ID_READ        = 0xffffffff,
         SEP_SYS_ID_READ        = 0xffffffff,
+        SIGNATURE_REVOKE_READ  = 0xffffffff,
         SPARE0_READ        = 0xffffffff,
         SPARE1_READ        = 0xffffffff,
         SPARE2_READ        = 0xffffffff,
@@ -84,6 +85,9 @@ public:
         SPARE5_READ        = 0xffffffff,
         SPARE6_READ        = 0xffffffff,
         SPARE7_READ        = 0xffffffff,
+        SPARE7_HI_READ     = 0xffffffff,
+        VERIFIER_REVOKE_READ  = 0xffffffff,
+        VERIFIER_VERSION_READ = 0xffffffff,
         // INTERFACE_CTRL
         EFUSE_INTF_STATUS_READ     = 0xffffffff,
         EFUSE_PROGRAM_CTRL_READ      = 0xffffffff,
@@ -117,7 +121,7 @@ public:
         RMA_SIP_TOKEN_WRITE         = 0x0,
         RMA_CHIPLET_TOKEN_WRITE     = 0x0,
         CLASS_KEY_WRITE             = 0x0,
-        CHIPLET_PUBK_REVOKE_WRITE   = 0xffffffff,  // WOSET
+        PUBK_REVOKE_WRITE   = 0xffffffff,  // WOSET
         BL1_VERSION_WRITE           = 0xffffffff,  // WOSET
         BL2_VERSION_WRITE           = 0xffffffff,  // WOSET
         CHIPLET_UID_WRITE           = 0x0,
@@ -130,8 +134,8 @@ public:
         SYSCLK_FREQ_MHZ_WRITE       = 0x0,
         CHIPLET_PUBK_HASH0_WRITE       = 0x0,
         CHIPLET_PUBK_HASH1_WRITE       = 0x0,
-        REQUIRED_SIGNERS_WRITE       = 0x0,
-        REQUIRED_ALGS_WRITE       = 0x0,
+        REQUIRED_SIGNERS_WRITE       = 0xffffffff,
+        REQUIRED_ALGS_WRITE       = 0xffffffff,  // WOSET
         CHIPLET_PUBK_PQC_HASH0_WRITE       = 0x0,
         CHIPLET_PUBK_PQC_HASH1_WRITE       = 0x0,
         SIP_PUBK_PQC_HASH0_WRITE       = 0x0,
@@ -141,6 +145,7 @@ public:
         SEP_CHIPLET_ID_WRITE       = 0x0,
         SEP_SIP_ID_WRITE       = 0x0,
         SEP_SYS_ID_WRITE       = 0x0,
+        SIGNATURE_REVOKE_WRITE = 0xffffffff,  // WOSET
         SPARE0_WRITE       = 0x0,
         SPARE1_WRITE       = 0x0,
         SPARE2_WRITE       = 0x0,
@@ -149,6 +154,9 @@ public:
         SPARE5_WRITE       = 0x0,
         SPARE6_WRITE       = 0x0,
         SPARE7_WRITE       = 0x0,
+        SPARE7_HI_WRITE    = 0x0,
+        VERIFIER_REVOKE_WRITE  = 0xffffffff,  // WOSET
+        VERIFIER_VERSION_WRITE = 0xffffffff,  // WOSET
         // INTERFACE_CTRL
         EFUSE_INTF_STATUS_WRITE     = 0x0,          // RO: efuse_sense_done always 1
         EFUSE_PROGRAM_CTRL_WRITE      = 0xffffffff,
@@ -182,7 +190,7 @@ public:
         RMA_SIP_TOKEN_RESET         = 0x00000000,
         RMA_CHIPLET_TOKEN_RESET     = 0x00000000,
         CLASS_KEY_RESET             = 0x00000000,
-        CHIPLET_PUBK_REVOKE_RESET   = 0x00000000,
+        PUBK_REVOKE_RESET   = 0x00000000,
         BL1_VERSION_RESET           = 0x00000000,
         BL2_VERSION_RESET           = 0x00000000,
         CHIPLET_UID_RESET           = 0x00000000,
@@ -206,6 +214,7 @@ public:
         SEP_CHIPLET_ID_RESET       = 0x00000000,
         SEP_SIP_ID_RESET       = 0x00000000,
         SEP_SYS_ID_RESET       = 0x00000000,
+        SIGNATURE_REVOKE_RESET = 0x00000000,
         SPARE0_RESET       = 0x00000000,
         SPARE1_RESET       = 0x00000000,
         SPARE2_RESET       = 0x00000000,
@@ -214,6 +223,9 @@ public:
         SPARE5_RESET       = 0x00000000,
         SPARE6_RESET       = 0x00000000,
         SPARE7_RESET       = 0x00000000,
+        SPARE7_HI_RESET    = 0x00000000,
+        VERIFIER_REVOKE_RESET  = 0x00000000,
+        VERIFIER_VERSION_RESET = 0x00000000,
         // INTERFACE_CTRL
         EFUSE_INTF_STATUS_RESET     = 0x00000001,  // efuse_sense_done=1
         EFUSE_PROGRAM_CTRL_RESET      = 0x00000000,

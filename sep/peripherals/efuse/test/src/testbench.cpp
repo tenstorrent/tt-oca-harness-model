@@ -104,12 +104,12 @@ void testbench::test_fuse_load_ro_registers()
             "expected 0x" + std::to_string(m_dut->sboot_dis.get_param_value()) +
             " got 0x" + std::to_string(val));
 
-    m_test->register_read_32(sep_efuse::CHIPLET_PUBK_REVOKE_OFFSET, val);
-    if (val == m_dut->chiplet_pubk_revoke.get_param_value())
-        report_test_pass("CHIPLET_PUBK_REVOKE fuse load");
+    m_test->register_read_32(sep_efuse::PUBK_REVOKE_OFFSET, val);
+    if (val == m_dut->pubk_revoke.get_param_value())
+        report_test_pass("PUBK_REVOKE fuse load");
     else
-        report_test_fail("CHIPLET_PUBK_REVOKE fuse load",
-            "expected 0x" + std::to_string(m_dut->chiplet_pubk_revoke.get_param_value()) +
+        report_test_fail("PUBK_REVOKE fuse load",
+            "expected 0x" + std::to_string(m_dut->pubk_revoke.get_param_value()) +
             " got 0x" + std::to_string(val));
 
     m_test->register_read_32(sep_efuse::STATUS_RPT_OFFSET, val);
