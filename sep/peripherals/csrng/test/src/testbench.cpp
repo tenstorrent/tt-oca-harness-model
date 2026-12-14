@@ -2227,6 +2227,82 @@ void testbench::run_tests()
     }
     wait(20, SC_NS);
 
+    // A hardware GENERATE while software still has unread blocks in
+    // m_genbits_block_queue must not pop or clobber the software queue.
+    report_test_start("HW GENERATE preserves unread SW GENBITS blocks");
+    apply_reset();
+    m_test->register_write_32(csrng_basetest::CTRL_OFFSET, 0x9966);
+    wait(20, SC_NS);
+    m_crng->hw_app_export[0]->send_command(&instantiate, 1, ack);
+    bool sw_preserve_ok = (ack == 0);
+    m_test->register_write_32(csrng_basetest::CMD_REQ_OFFSET, 0x901);  // SW INSTANTIATE
+    sw_preserve_ok = sw_preserve_ok && poll(csrng_basetest::SW_CMD_STS_OFFSET, cmd_ack) != 0;
+    sw_preserve_ok = sw_preserve_ok && poll(csrng_basetest::SW_CMD_STS_OFFSET, cmd_rdy) != 0;
+    m_test->register_write_32(csrng_basetest::CMD_REQ_OFFSET, 0x2903);  // SW GENERATE, 2 blocks
+    sw_preserve_ok = sw_preserve_ok && poll(csrng_basetest::GENBITS_VLD_OFFSET, 0x1u) != 0;
+    // Now run a HW GENERATE (1 block) while SW still has block 2 queued.
+    const uint32_t hw_gen1 = (1u << 12) | 0x3u;
+    m_crng->hw_app_export[0]->send_command(&hw_gen1, 1, ack);
+    sw_preserve_ok = sw_preserve_ok && (ack == 0);
+    // SW must still be able to read both blocks (8 words total).
+    uint32_t sw_read_ok = 0;
+    for (int blk = 0; blk < 2; blk++) {
+        uint32_t vld = 0;
+        m_test->register_read_32(csrng_basetest::GENBITS_VLD_OFFSET, vld);
+        if (vld & 0x1u) {
+            uint32_t w = 0;
+            for (int k = 0; k < 4; k++) m_test->register_read_32(csrng_basetest::GENBITS_OFFSET, w);
+            sw_read_ok++;
+        }
+    }
+    sw_preserve_ok = sw_preserve_ok && (sw_read_ok == 2u) && m_crng->genbits_export->has_data();
+    if (m_crng->genbits_export->has_data())
+        m_crng->genbits_export->receive_genbits(words, fips);
+    if (sw_preserve_ok) {
+        report_test_pass("HW GENERATE preserves unread SW GENBITS blocks");
+    } else {
+        report_test_fail("HW GENERATE preserves unread SW GENBITS blocks",
+                         "HW GENERATE drained or clobbered SW GENBITS queue");
+    }
+    wait(20, SC_NS);
+
+    // Resetting while HW and SW command waiters are blocked on m_cmd_done_event
+    // must wake them and abort cleanly without hanging.
+    report_test_start("Reset wakes blocked HW and SW command waiters");
+    apply_reset();
+    m_test->register_write_32(csrng_basetest::CTRL_OFFSET, 0x9966);
+    wait(20, SC_NS);
+    m_crng->hw_app_export[0]->send_command(&instantiate, 1, ack);
+    bool reset_wake_ok = (ack == 0);
+    bool hw1_done = false, hw2_done = false;
+    uint32_t hw1_ack = 0, hw2_ack = 0;
+    sc_core::sc_spawn([&]() {
+        m_crng->hw_app_export[0]->send_command(&hw_generate, 1, hw1_ack);
+        hw1_done = true;
+    });
+    wait(1, SC_US);
+    // Spawn a second HW waiter and queue a SW command while hw1 is in progress.
+    sc_core::sc_spawn([&]() {
+        m_crng->hw_app_export[0]->send_command(&hw_gen1, 1, hw2_ack);
+        hw2_done = true;
+    });
+    m_test->register_write_32(csrng_basetest::CMD_REQ_OFFSET, 0x901);
+    wait(1, SC_US);
+    // Assert reset while both waiters are asleep on m_cmd_done_event.
+    rst_signal.write(false);
+    wait(20, SC_NS);
+    reset_wake_ok = reset_wake_ok && hw2_done && (hw2_ack != 0);
+    rst_signal.write(true);
+    wait(20, SC_NS);
+    for (int i = 0; i < 200 && !hw1_done; i++) wait(1, SC_US);
+    if (reset_wake_ok) {
+        report_test_pass("Reset wakes blocked HW and SW command waiters");
+    } else {
+        report_test_fail("Reset wakes blocked HW and SW command waiters",
+                         "waiter did not wake or abort on reset");
+    }
+    wait(20, SC_NS);
+
     // Print final test summary
     REG_INFO(1, logger) << "\n========================================"
                          << "\n       TEST SUITE SUMMARY"

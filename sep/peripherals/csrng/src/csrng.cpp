@@ -172,6 +172,11 @@ void csrng_model::hw_app_handler::send_command(const uint32_t* words,
            sc_core::sc_get_current_process_handle().proc_kind() == sc_core::SC_THREAD_PROC_)
         sc_core::wait(owner_.m_cmd_done_event);
 
+    if (!owner_.rst_ni.read()) {
+        ack_status = CMD_INVALID_CMD_SEQ;
+        return;
+    }
+
     if (words == nullptr || count == 0 || count > 13 || !is_ready()) {
         raise_exception(CMD_INVALID_CMD_SEQ);
         ack_status = last_ack_;
@@ -282,6 +287,7 @@ void csrng_model::reset_process()
         m_command_in_progress = false;
         m_sw_collecting = false;
         m_sw_cmd_pending = false;
+        m_cmd_done_event.notify(SC_ZERO_TIME);
 
         // Reset all DRBG instances
         for (int i = 0; i < 3; i++) {
@@ -423,6 +429,8 @@ void csrng_model::command_fsm_process()
         if (m_sw_cmd_pending) {
             while (m_command_in_progress)
                 wait(m_cmd_done_event);
+            if (!m_sw_cmd_pending || !rst_ni.read())
+                continue;
             m_sw_cmd_pending = false;
             m_current_instance = 0;  // Software commands go to Instance 0
             m_current_command = m_sw_command;
@@ -552,8 +560,8 @@ bool csrng_model::generate_random_blocks(int instance_num, uint32_t num_blocks)
         }
     }
 
-    // Pop first block from queue into GENBITS register
-    if (!m_genbits_block_queue.empty()) {
+    // Pop first block from software queue into GENBITS register (instance 0 only)
+    if (instance_num == 0 && !m_genbits_block_queue.empty()) {
         m_genbits_buffer = m_genbits_block_queue.front();
         m_genbits_block_queue.pop();
         m_genbits_valid = true;
