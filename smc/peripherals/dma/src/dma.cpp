@@ -13,7 +13,10 @@ namespace smc {
 
 namespace {
 
-constexpr uint32_t STATUS_BUSY_MASK = 0x00000001u;
+// STATUS bits [7:0] read 1 while the channel can accept a command, which it always can here;
+// bit 8 reads 1 while a command is in progress.
+constexpr uint32_t STATUS_READY = 0x000000FFu;
+constexpr uint32_t STATUS_QUEUED = 0x00000100u;
 
 } // anonymous namespace
 
@@ -234,7 +237,7 @@ bool dma::reg_read(uint64_t off, uint32_t& data)
 
     unsigned channel = 0;
     if (is_status_offset(off, channel)) {
-        data = (channels_[channel].busy || cfg_.hold_busy) ? STATUS_BUSY_MASK : 0;
+        data = STATUS_READY | ((channels_[channel].busy || cfg_.hold_busy) ? STATUS_QUEUED : 0);
         return true;
     }
     if (is_next_id_offset(off, channel)) {

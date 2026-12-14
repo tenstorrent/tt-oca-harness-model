@@ -13,7 +13,7 @@
  *
  * Then waits on path #2 (SMC -> SEP, SMU crossbar): polls a mailbox cell in
  * SEP-local SRAM at 0x1000_8000 for the SMC's response, which the SMC writes
- * via the global aperture address 0x6000_8000.
+ * via the global aperture address 0x5000_8000.
  *
  * The mailbox address is clear of this image (~2 KiB at 0x1000_0000) and of
  * the stack (top of SRAM, 0x1004_0000, growing down).

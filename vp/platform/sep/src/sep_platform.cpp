@@ -216,7 +216,6 @@ och_sep_ss::och_sep_ss(sc_module_name name, BasicOptions& opt_in)
     , smn_inbound_to_filter("smn_inbound_to_filter")
     , outbound_filter_to_smn("outbound_filter_to_smn")
     , sep_global_base("sep_global_base", 0x0ULL)
-    , sep_region_size("sep_region_size", 0x0ULL)
     , smc_global_base("smc_global_base", opt_in.smc_global_start_addr)
     , smc_region_size("smc_region_size",
                       opt_in.smc_global_end_addr - opt_in.smc_global_start_addr + 1)
@@ -582,10 +581,10 @@ void och_sep_ss::test_warm_reset_thread() {
 // seed_inbound_window — apply the inbound-window presets to the live CSRs
 //
 // The inbound window remap reads CPU_CTRL.SEP_GLOBAL_BASE_ADDR (resets to 0) and
-// CPU_CTRL.SEP_REGION_SIZE (resets to 16 MiB); SEP firmware programs both on
-// silicon. Platforms driving inbound traffic without that firmware preset them
-// instead, and both must agree with the aperture the upstream interconnect
-// routes here. The writes must land after cpu_ctrl's reset_handler has made its
+// the read-only CPU_CTRL.SEP_REGION_SIZE (16 MiB); SEP firmware programs the base
+// on silicon. Platforms driving inbound traffic without that firmware preset it
+// instead, and it must agree with the aperture the upstream interconnect routes
+// here. The writes must land after cpu_ctrl's reset_handler has made its
 // initialization pass, or reset_all_registers() would clear them again — hence
 // the zero-time wait rather than a poke from the constructor or
 // start_of_simulation.
@@ -599,17 +598,9 @@ void och_sep_ss::seed_inbound_window() {
                   << base << std::dec << " from the sep_global_base preset"
                   << std::endl;
     }
-    const uint64_t size = sep_region_size.get_param_value();
-    if (size != 0) {
-        cpu_ctrl->SEP_REGION_SIZE = size;
-        std::cout << "och_sep_ss: SEP_REGION_SIZE seeded to 0x" << std::hex
-                  << size << std::dec << " from the sep_region_size preset"
-                  << std::endl;
-    }
-    // Assigning the registers bypasses their write callbacks, so the exports
-    // still carry the reset values at this point. Republish so anything sizing
-    // its aperture from sep_global_base_addr_o/sep_region_size_o sees the
-    // seeded window instead of [0,+16 MiB).
+    // Assigning the register bypasses its write callback, so the export still
+    // carries the reset value at this point. Republish so anything placing its
+    // aperture from sep_global_base_addr_o sees the seeded base instead of 0.
     cpu_ctrl->publish_inbound_window();
 }
 

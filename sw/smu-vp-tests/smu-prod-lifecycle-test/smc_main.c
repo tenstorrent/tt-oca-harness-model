@@ -12,7 +12,7 @@ extern int printf(const char *fmt, ...);
 #define SEP_GO_OFF          0x2000u
 #define SEP_SEEN_OFF        0x2004u
 #define SEP_DONE_OFF        0x2008u
-#define SEP_SRAM_SHARED     0x60009000ULL /* sep_global 0x50000000 + local 0x10009000 */
+#define SEP_SRAM_SHARED     0x50009000ULL /* sep_global 0x50000000 + (local 0x10009000 - 0x10000000) */
 #define SMC_GO              0x60606060u
 #define SMC_DONE            0xD0D0D0D0u
 #define SPIN_LIMIT          50000000u

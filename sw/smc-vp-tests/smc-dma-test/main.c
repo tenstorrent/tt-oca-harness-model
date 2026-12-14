@@ -16,7 +16,8 @@ extern int printf(const char *fmt, ...);
 #define DMA_DST   (SMC_SCRATCH_BASE + 0x1000ULL)
 #define DMA_LEN   64
 
-#define DMA_STATUS_BUSY 0x1u
+/* STATUS[7:0] = ready, STATUS[8] = command in progress (iDMA). */
+#define DMA_STATUS_BUSY 0x100u
 
 static void dma_write64(uintptr_t off, uint64_t val)
 {

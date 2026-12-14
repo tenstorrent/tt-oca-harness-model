@@ -443,8 +443,9 @@ private:
  *   local_alias_base_i -> SEP_GLOBAL_BASE_ADDR (a different register from the
  *                          CPU path's SEP_LOCAL_BASE_ADDR)
  *   region_size_i       -> SEP_REGION_SIZE (the SAME shared register the
- *                          CPU-path adapter also reads)
- *   target_base_i       -> hardwired '0 in RTL (not register-backed)
+ *                          CPU-path adapter also reads; read-only, 16 MiB)
+ *   target_base_i       -> SepLocalAliasRegionBase (0x1000_0000), so offset n
+ *                          of the aperture reaches SEP-local 0x1000_0000 + n
  *
  * Unlike local_alias_remap_adapter, passthrough-on-no-match is safe here
  * without a static-offset fallback: this sits on a dedicated external-facing
@@ -469,13 +470,15 @@ public:
 private:
     sep_cpu_ctrl_ip* cpu_ctrl_;
 
+    static constexpr uint64_t TARGET_BASE = 0x10000000ULL;
+
     uint64_t remap(uint64_t addr) const {
         const uint64_t global_base  = static_cast<uint64_t>(cpu_ctrl_->SEP_GLOBAL_BASE_ADDR);
         const uint64_t region_size  = static_cast<uint64_t>(
             static_cast<uint32_t>(cpu_ctrl_->SEP_REGION_SIZE));
 
         if (addr >= global_base && addr < global_base + region_size)
-            return addr - global_base;   // target_base = 0
+            return addr - global_base + TARGET_BASE;
         return addr;                     // outside window: passthrough
     }
 

@@ -48,6 +48,9 @@ public:
     uint64_t              dbg_addr  = 0;
     tlm::tlm_response_status rsp    = tlm::TLM_OK_RESPONSE;
     uint64_t              read_data = 0xdeadbeef'cafebabeULL;
+    bool                  last_ext       = false;  // a sep_axi_extension was attached
+    uint8_t               last_source_id = 0;
+    bool                  last_is_ns     = false;
 
     SC_HAS_PROCESS(stub_target);
     explicit stub_target(sc_core::sc_module_name name) : sc_core::sc_module(name)
@@ -62,6 +65,10 @@ private:
         ++calls;
         last_addr = trans.get_address();
         last_cmd  = trans.get_command();
+        const auto* ext = trans.get_extension<sep::sep_axi_extension>();
+        last_ext        = ext != nullptr;
+        last_source_id  = ext ? ext->source_id : 0;
+        last_is_ns      = ext ? ext->is_ns : false;
         if (trans.get_command() == tlm::TLM_WRITE_COMMAND) {
             std::memcpy(&last_data, trans.get_data_ptr(), trans.get_data_length());
         } else {
@@ -259,6 +266,11 @@ private:
               t_sep_in.last_cmd == tlm::TLM_READ_COMMAND &&
               data == (t_sep_in.read_data & 0xffffffffULL),
               "smc_out->sep_in addr/rdata");
+        // The SEP inbound filter sees the SMC's source ID, and NS because
+        // address bit 55 is clear.
+        check(t_sep_in.last_ext && t_sep_in.last_source_id == sep::SMC_SOURCE_ID &&
+                  t_sep_in.last_is_ns,
+              "smc_out->sep_in source ID and NS");
 
         // smc_out -> ext_out catch-all (also for the SMC's own aperture).
         check(do_write(init_smc, 0x4000'0000ULL, 0x77ULL) == tlm::TLM_OK_RESPONSE,
@@ -274,6 +286,7 @@ private:
               "ext_in->sep_in status");
         check(t_sep_in.calls == 2 && t_sep_in.last_addr == 0x5000'0200ULL,
               "ext_in->sep_in addr");
+        check(!t_sep_in.last_ext, "ext_in->sep_in carries no SMC stamp");
         check(do_write(init_ext, 0x4000'0200ULL, 0x99ULL) == tlm::TLM_OK_RESPONSE,
               "ext_in->smc_in status");
         check(t_smc_in.calls == 2 && t_smc_in.last_addr == 0x4000'0200ULL,

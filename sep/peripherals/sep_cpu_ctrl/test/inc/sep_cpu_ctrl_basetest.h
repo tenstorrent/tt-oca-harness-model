@@ -111,7 +111,7 @@ class sep_cpu_ctrl_basetest : public sc_module
       SEP_TEST_CTRL_WRITE = (0x0),
       SEP_GLOBAL_BASE_ADDR_WRITE = (0xffffffffffffff), 
       SEP_LOCAL_BASE_ADDR_WRITE = (0xffffffffffffff), 
-      SEP_REGION_SIZE_WRITE = (0xffffffff), 
+      SEP_REGION_SIZE_WRITE = (0x0), 
       SMU_GLOBAL_BASE_ADDR_WRITE = (0xffffffffffffff), 
       SMU_REGION_SIZE_WRITE = (0xffffffff), 
       SMC_FUSE_SENSE_STATUS_WRITE = (0x0), 

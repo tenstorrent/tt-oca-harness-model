@@ -17,16 +17,17 @@
 extern int printf(const char *fmt, ...);
 
 /* SEP-local addresses seen through the SMU crossbar's SEP aperture
- * (smu_xbar.sep_global_base = 0x5000_0000). */
+ * (smu_xbar.sep_global_base = 0x5000_0000): offset n reaches SEP-local
+ * 0x1000_0000 + n. */
 #define SEP_APERTURE         0x50000000ULL
-#define SEP_SRAM_BASE        (SEP_APERTURE + 0x1000A000ULL)
+#define SEP_SRAM_BASE        (SEP_APERTURE + 0x0000A000ULL)
 /* Two-word handshake; the SEP publishes READY before the SMC may set GO. */
 #define HS_READY             (SEP_SRAM_BASE + 0x0ULL)
 #define HS_GO                (SEP_SRAM_BASE + 0x4ULL)
 #define READY_TOKEN          0x5E9EAD00u
 #define GO_TOKEN             0xA11CED00u
 
-#define MBOX_BASE            (SEP_APERTURE + 0x10A00000ULL)
+#define MBOX_BASE            (SEP_APERTURE + 0x00A00000ULL)
 #define MBOX_CHANNEL_STRIDE  0x1000ULL
 #define MBOX_INBOUND_OFFSET  0x800ULL
 #define MBOX_OUTBOUND(ch)    (MBOX_BASE + (ch) * MBOX_CHANNEL_STRIDE)

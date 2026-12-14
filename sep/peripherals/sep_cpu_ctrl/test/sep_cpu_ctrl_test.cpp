@@ -317,11 +317,11 @@ SC_MODULE(Tb) {
         std::cout << "[PASS] T13: SEP_STRAPS reflects hwif_in test_en/bypass_mem_repair\n";
 
         // ------------------------------------------------------------------
-        // T14: inbound-window CSR writes drive sep_global_base_addr_o /
-        // sep_region_size_o. The SMU interconnect sizes its SEP aperture from
-        // these, so a firmware reprogram has to be visible on the ports and not
-        // only in the register file. addr is [55:0], size is [31:0]: the bits
-        // above each field are reserved and must not reach the export.
+        // T14: SEP_GLOBAL_BASE_ADDR writes drive sep_global_base_addr_o, and
+        // SEP_REGION_SIZE is read-only. The SMU interconnect places its SEP
+        // aperture from these, so a firmware reprogram has to be visible on the
+        // port and not only in the register file. addr is [55:0]: the bits above
+        // it are reserved and must not reach the export.
         // ------------------------------------------------------------------
         // Two zero-time waits throughout: the callback only requests a
         // republish, so the driving process runs one delta later and its signal
@@ -331,17 +331,17 @@ SC_MODULE(Tb) {
         wait(sc_core::SC_ZERO_TIME);
         wait(sc_core::SC_ZERO_TIME);
         assert(do_read(0x0C0) == 0x5000'0000ULL);
-        assert(do_read(0x0D0) == 0x2000'0000ULL);
+        assert(do_read(0x0D0) == 0x0100'0000ULL);
         assert(global_base_sig.read() == 0x5000'0000ULL);
-        assert(region_size_sig.read() == 0x2000'0000ULL);
+        assert(region_size_sig.read() == 0x0100'0000ULL);
 
         do_write(0x0C0, 0xFFFF'FFFF'FFFF'FFFFULL);
         do_write(0x0D0, 0xFFFF'FFFF'FFFF'FFFFULL);
         wait(sc_core::SC_ZERO_TIME);
         wait(sc_core::SC_ZERO_TIME);
         assert(global_base_sig.read() == 0x00FF'FFFF'FFFF'FFFFULL); // [55:0]
-        assert(region_size_sig.read() == 0xFFFF'FFFFULL);           // [31:0]
-        std::cout << "[PASS] T14: inbound window CSR writes drive the exports, reserved bits masked\n";
+        assert(region_size_sig.read() == 0x0100'0000ULL);
+        std::cout << "[PASS] T14: SEP_GLOBAL_BASE_ADDR drives its export with reserved bits masked; SEP_REGION_SIZE ignores writes\n";
 
         // Assigning the registers directly bypasses the write callbacks, which
         // is how a platform seeds the window in place of firmware. The exports

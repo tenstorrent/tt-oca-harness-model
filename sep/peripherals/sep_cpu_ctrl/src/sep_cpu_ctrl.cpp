@@ -147,12 +147,14 @@ void sep_cpu_ctrl_ip::register_callbacks()
     std::function<bool(DT)> ref_counter_write = std::bind(&sep_cpu_ctrl_ip::handle_write_REFERENCE_COUNTER, this, _1, REFERENCE_COUNTER.write_bit_mask);
     memory.register_write_callback(ref_counter_write, REFERENCE_COUNTER.offset);
 
+    // SEP_REGION_SIZE is read-only: the inbound window stays at its 16 MiB reset.
+    memory.register_write_callback([](DT) { return false; }, SEP_REGION_SIZE.offset);
+
     // --- Post-write callbacks ---
-    // Both inbound-window registers are plain storage; these only republish the
-    // stored value on sep_global_base_addr_o / sep_region_size_o afterwards.
+    // SEP_GLOBAL_BASE_ADDR is plain storage; this only republishes the stored
+    // value on sep_global_base_addr_o afterwards.
     std::function<bool()> window_published = std::bind(&sep_cpu_ctrl_ip::post_write_inbound_window, this);
     memory.register_post_write_callback(window_published, SEP_GLOBAL_BASE_ADDR.offset);
-    memory.register_post_write_callback(window_published, SEP_REGION_SIZE.offset);
 
     // --- Read callbacks ---
 
@@ -203,9 +205,9 @@ bool sep_cpu_ctrl_ip::handle_write_REFERENCE_COUNTER(DT value, DT write_bit_mask
     return true;
 }
 
-// SEP_GLOBAL_BASE_ADDR / SEP_REGION_SIZE: plain storage whose stored value
-// leaves the subsystem on sep_global_base_addr_o / sep_region_size_o. Runs after
-// the store, so the republish a delta later re-samples the new contents.
+// SEP_GLOBAL_BASE_ADDR: plain storage whose stored value leaves the subsystem on
+// sep_global_base_addr_o. Runs after the store, so the republish a delta later
+// re-samples the new contents.
 bool sep_cpu_ctrl_ip::post_write_inbound_window()
 {
     publish_inbound_window();

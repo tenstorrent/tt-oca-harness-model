@@ -454,13 +454,6 @@ private:
     // (smu-vp) preset this to match the SMU crossbar's own sep_global_base.
     regmodel::Param<uint64_t>   sep_global_base;
 
-    // Value seeded into CPU_CTRL.SEP_REGION_SIZE, the other half of the inbound
-    // window the remap checks. The CSR resets to 16 MiB, so an inbound aperture
-    // wider than that (smu-vp routes 512 MiB) needs the CSR widened to match, or
-    // hits above the reset window would pass through unremapped and land on the
-    // internal bus as a global address. 0 keeps the reset value.
-    regmodel::Param<uint64_t>   sep_region_size;
-
     // RTL's smc_global_base_addr_i / smc_region_size_i: the SEP_EXT_TO_SMC demux
     // window, defined by the SMC and not by anything inside SEP.  Modelled as
     // config rather than signals because no VP SMC model publishes them yet;

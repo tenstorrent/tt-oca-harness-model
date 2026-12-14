@@ -39,9 +39,10 @@ CPU port regardless of privilege mode. Do not "improve" this by deriving it from
 `privilegeMode()`: it would diverge from RTL, and since `pass_ns` is an exact match under
 `BlockByDefault=1`, any access reporting non-secure would be denied by every `allow_ns=0` entry.
 No SEP-side block sets the bit either — `axi_alias_remap`, `axi_window_remap` and the SPI/UART
-wrappers all pass `prot` through untouched. The residual, which the VP cannot resolve on its own,
-is what real STEE/SMC traffic drives on the inbound path; `adapters.h` currently stamps those with
-`SMC_SOURCE_ID` and the secure default.
+wrappers all pass `prot` through untouched. SMC traffic into the SEP takes the SMC's direct
+output path, which drives NS as the inverse of address bit 55; `smu_axi_xbar.h` stamps it with
+`SMC_SOURCE_ID` and that NS, so an access through the SEP aperture, with bit 55 clear, is
+non-secure. The residual is what real STEE traffic drives on the inbound path.
 
 ### 1.2 `sep_filter_ctrl` — `src_id` RESOLVED; `group_id` not enforced (and neither is it in RTL)
 `src_id` is now enforced by `match_entry()`, with a zero CSR field acting as the wildcard, so an
