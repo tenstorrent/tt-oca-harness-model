@@ -62,13 +62,23 @@ three blocks of `sep_efuse`; the model reads them as zero.
 refused outright rather than treated as a no-op. Out-of-range addresses latch their own
 sticky error, separate from the generic request error.
 
-**Locks.** `LOCKS_LO` / `LOCKS_HI` hold a write-lock/read-lock pair per field, write-1-to-set
-and sticky until reset. Both paths are gated, and they refuse differently, as the hardware
+**Locks.** `LOCKS_LO` / `LOCKS_HI` / `LOCKS_SPARE` hold a write-lock/read-lock pair per
+field (slot n at bits 2n and 2n+1 of the 96-bit lock field), write-1-to-set and sticky until
+reset. Both paths are gated, and they refuse differently, as the hardware
 does: a shadow access ends with a bus error (a read carries `0xBADCAB1E`), while an OTP command
 is dropped before it reaches the macro and reports done-with-error plus a sticky
 `req_error`. A single pair covers all eight words of the multi-word keys and tokens.
 `LOCKS` itself is never lockable, so software can always see what it has locked.
 `LC_STATE` ignores its lock pair on both paths.
+
+The signing-policy slots — 8 `PUBK_REVOKE`, 21 `REQUIRED_SIGNERS`, 22 `REQUIRED_ALGS`,
+32 `SIGNATURE_REVOKE`, 41 `VERIFIER_REVOKE`, 42 `VERIFIER_VERSION` — follow
+`efuse_shadow_regs.sv`'s `TIED_ZERO_LOCKS`, `SENSE_ZERO_LOCKS` and
+`SHADOW_WRITE_EXEMPT_LOCKS`. Their read locks always read 0, so a policy field is never
+read-locked. Their write locks sense as 0 whatever the fuse holds, so only firmware sets
+them, once per boot. A set policy write lock refuses programs of its field and shadow
+writes to it, except that `REQUIRED_SIGNERS` and `REQUIRED_ALGS` stay writable through
+the shadow.
 
 **Token matching.** Software stages a 256-bit token in eight input words and pulses a go
 bit in `TOKEN_EOP`. The model hashes it with SHA-256 — most significant token word first,

@@ -149,7 +149,7 @@ public:
     regmodel::Param<uint32_t> sip_dis_hi;
     regmodel::Param<uint32_t> sys_dis_lo;
     regmodel::Param<uint32_t> sys_dis_hi;
-    regmodel::Param<uint32_t> chiplet_pubk_revoke;
+    regmodel::Param<uint32_t> pubk_revoke;
     regmodel::Param<uint32_t> status_rpt;
     regmodel::Param<uint32_t> sep_rom_ctrl;
     regmodel::Param<uint32_t> sysclk_freq_mhz;
@@ -338,23 +338,27 @@ private:
     /**
      * @brief One fuse field's extent, paired with the lock bits that govern it.
      *
-     * LOCKS holds two bits per field, write lock then read lock, in the same order
-     * the fields appear in the map. A field can span several words -- the eight-word
-     * keys and tokens share a single lock pair -- so the region is a word range
-     * rather than a single register.
+     * LOCKS holds two bits per lock slot, write lock then read lock (see
+     * sep_efuse::lock_bank). A field can span several words -- the eight-word keys
+     * and tokens share a single lock pair -- so the region is a word range rather
+     * than a single register.
      */
     struct lock_region {
         unsigned int first_word;   ///< inclusive index into the array / shadow map
         unsigned int last_word;    ///< inclusive
-        unsigned     lock_bank;    ///< 0=LOCKS_LO, 1=LOCKS_HI, 2=LOCKS_SPARE
-        unsigned int write_bit;    ///< read lock is always write_bit + 1
+        unsigned int slot;         ///< lock slot, sep_efuse_pkg::EfuseFieldMap idx
     };
 
     static const lock_region  k_lock_regions[];
     static const unsigned int k_lock_region_count;
 
     const lock_region *region_for_word(unsigned int word) const;
+    uint32_t lock_bank_value(unsigned int bank) const;
+    /// Whether a program (OTP path) of the word is refused.
     bool is_write_locked(unsigned int word) const;
+    /// Whether a shadow write of the word is refused: is_write_locked() less the
+    /// policy write locks that leave their shadow writable.
+    bool is_shadow_write_locked(unsigned int word) const;
     bool is_read_locked(unsigned int word) const;
     void register_lock_read_callbacks();
     void register_lock_write_callbacks();
@@ -406,7 +410,7 @@ private:
     uint32_t m_sip_dis_hi_val;
     uint32_t m_sys_dis_lo_val;
     uint32_t m_sys_dis_hi_val;
-    uint32_t m_chiplet_pubk_revoke_val;
+    uint32_t m_pubk_revoke_val;
     uint32_t m_bl1_version_val[8];
     uint32_t m_bl2_version_val[8];
 
@@ -437,7 +441,9 @@ private:
     bool handle_write_SIP_DIS_HI(uint32_t value);
     bool handle_write_SYS_DIS_LO(uint32_t value);
     bool handle_write_SYS_DIS_HI(uint32_t value);
-    bool handle_write_CHIPLET_PUBK_REVOKE(uint32_t value);
+    bool handle_write_PUBK_REVOKE(uint32_t value);
+    /// OR a write into a WOSET shadow word.
+    void register_woset_callback(regmodel::Reg<32> &reg);
     bool handle_write_BL1_VERSION(int idx, uint32_t value);
     bool handle_write_BL2_VERSION(int idx, uint32_t value);
 

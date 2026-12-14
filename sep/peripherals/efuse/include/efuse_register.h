@@ -47,7 +47,7 @@ static constexpr unsigned int SYS_DIS_HI_OFFSET             = SEP_EFUSE_MAP_BASE
 static constexpr unsigned int RMA_SIP_TOKEN_OFFSET          = SEP_EFUSE_MAP_BASE + 0x028; ///< [8] × 4 bytes each
 static constexpr unsigned int RMA_CHIPLET_TOKEN_OFFSET      = SEP_EFUSE_MAP_BASE + 0x048; ///< [8] × 4 bytes each
 static constexpr unsigned int CLASS_KEY_OFFSET              = SEP_EFUSE_MAP_BASE + 0x068; ///< [8] × 4 bytes each
-static constexpr unsigned int CHIPLET_PUBK_REVOKE_OFFSET    = SEP_EFUSE_MAP_BASE + 0x088;
+static constexpr unsigned int PUBK_REVOKE_OFFSET            = SEP_EFUSE_MAP_BASE + 0x088;
 static constexpr unsigned int BL1_VERSION_OFFSET            = SEP_EFUSE_MAP_BASE + 0x08C; ///< [8] × 4 bytes each
 static constexpr unsigned int BL2_VERSION_OFFSET            = SEP_EFUSE_MAP_BASE + 0x0AC; ///< [8] × 4 bytes each
 static constexpr unsigned int CHIPLET_UID_OFFSET            = SEP_EFUSE_MAP_BASE + 0x0CC; ///< [8] × 4 bytes each
@@ -60,26 +60,86 @@ static constexpr unsigned int SEP_ROM_CTRL_OFFSET           = SEP_EFUSE_MAP_BASE
 static constexpr unsigned int SYSCLK_FREQ_MHZ_OFFSET        = SEP_EFUSE_MAP_BASE + 0x174;
 static constexpr unsigned int CHIPLET_PUBK_HASH0_OFFSET     = SEP_EFUSE_MAP_BASE + 0x178; ///< [8]
 static constexpr unsigned int CHIPLET_PUBK_HASH1_OFFSET     = SEP_EFUSE_MAP_BASE + 0x198; ///< [8]
-static constexpr unsigned int REQUIRED_SIGNERS_OFFSET       = SEP_EFUSE_MAP_BASE + 0x1B8;
-static constexpr unsigned int REQUIRED_ALGS_OFFSET          = SEP_EFUSE_MAP_BASE + 0x1BC;
-static constexpr unsigned int CHIPLET_PUBK_PQC_HASH0_OFFSET = SEP_EFUSE_MAP_BASE + 0x1C0; ///< [8]
-static constexpr unsigned int CHIPLET_PUBK_PQC_HASH1_OFFSET = SEP_EFUSE_MAP_BASE + 0x1E0; ///< [8]
-static constexpr unsigned int SIP_PUBK_PQC_HASH0_OFFSET     = SEP_EFUSE_MAP_BASE + 0x200; ///< [8]
-static constexpr unsigned int SYS_PUBK_PQC_HASH_OFFSET      = SEP_EFUSE_MAP_BASE + 0x220; ///< [8]
-static constexpr unsigned int SIP_PUBK_HASH1_OFFSET         = SEP_EFUSE_MAP_BASE + 0x240; ///< [8]
-static constexpr unsigned int SIP_PUBK_PQC_HASH1_OFFSET     = SEP_EFUSE_MAP_BASE + 0x260; ///< [8]
-static constexpr unsigned int SEP_CHIPLET_ID_OFFSET         = SEP_EFUSE_MAP_BASE + 0x280; ///< [8]
-static constexpr unsigned int SEP_SIP_ID_OFFSET             = SEP_EFUSE_MAP_BASE + 0x2A0; ///< [8]
-static constexpr unsigned int SEP_SYS_ID_OFFSET             = SEP_EFUSE_MAP_BASE + 0x2C0; ///< [8]
-static constexpr unsigned int SPARE0_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x2E0; ///< [8]
-static constexpr unsigned int SPARE1_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x300; ///< [8]
-static constexpr unsigned int SPARE2_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x320; ///< [8]
-static constexpr unsigned int SPARE3_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x340; ///< [8]
-static constexpr unsigned int SPARE4_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x360; ///< [8]
-static constexpr unsigned int SPARE5_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x380; ///< [8]
-static constexpr unsigned int SPARE6_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x3A0; ///< [8]
-static constexpr unsigned int SPARE7_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x3C0; ///< [8]
-static constexpr unsigned int SPARE8_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x3E0; ///< [8]
+static constexpr unsigned int REQUIRED_SIGNERS_OFFSET       = SEP_EFUSE_MAP_BASE + 0x1B8; ///< [2]
+static constexpr unsigned int REQUIRED_ALGS_OFFSET          = SEP_EFUSE_MAP_BASE + 0x1C0; ///< [2]
+static constexpr unsigned int CHIPLET_PUBK_PQC_HASH0_OFFSET = SEP_EFUSE_MAP_BASE + 0x1C8; ///< [8]
+static constexpr unsigned int CHIPLET_PUBK_PQC_HASH1_OFFSET = SEP_EFUSE_MAP_BASE + 0x1E8; ///< [8]
+static constexpr unsigned int SIP_PUBK_PQC_HASH0_OFFSET     = SEP_EFUSE_MAP_BASE + 0x208; ///< [8]
+static constexpr unsigned int SYS_PUBK_PQC_HASH_OFFSET      = SEP_EFUSE_MAP_BASE + 0x228; ///< [8]
+static constexpr unsigned int SIP_PUBK_HASH1_OFFSET         = SEP_EFUSE_MAP_BASE + 0x248; ///< [8]
+static constexpr unsigned int SIP_PUBK_PQC_HASH1_OFFSET     = SEP_EFUSE_MAP_BASE + 0x268; ///< [8]
+static constexpr unsigned int SEP_CHIPLET_ID_OFFSET         = SEP_EFUSE_MAP_BASE + 0x288; ///< [8]
+static constexpr unsigned int SEP_SIP_ID_OFFSET             = SEP_EFUSE_MAP_BASE + 0x2A8; ///< [8]
+static constexpr unsigned int SEP_SYS_ID_OFFSET             = SEP_EFUSE_MAP_BASE + 0x2C8; ///< [8]
+static constexpr unsigned int SIGNATURE_REVOKE_OFFSET       = SEP_EFUSE_MAP_BASE + 0x2E8; ///< [2]
+static constexpr unsigned int SPARE0_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x2F0; ///< [8]
+static constexpr unsigned int SPARE1_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x310; ///< [8]
+static constexpr unsigned int SPARE2_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x330; ///< [8]
+static constexpr unsigned int SPARE3_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x350; ///< [8]
+static constexpr unsigned int SPARE4_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x370; ///< [8]
+static constexpr unsigned int SPARE5_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x390; ///< [8]
+static constexpr unsigned int SPARE6_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x3B0; ///< [8]
+static constexpr unsigned int SPARE7_OFFSET                 = SEP_EFUSE_MAP_BASE + 0x3D0; ///< [4] bits [127:0] of spare7
+static constexpr unsigned int SPARE7_HI_OFFSET              = SEP_EFUSE_MAP_BASE + 0x3E0; ///< [2] bits [191:128] of spare7
+static constexpr unsigned int VERIFIER_REVOKE_OFFSET        = SEP_EFUSE_MAP_BASE + 0x3E8; ///< [4]
+static constexpr unsigned int VERIFIER_VERSION_OFFSET       = SEP_EFUSE_MAP_BASE + 0x3F8; ///< [2]
+
+// ============================================================================
+// Lock slots (sep_efuse_pkg::EfuseFieldMap). Slot n's write lock is bit 2n of the
+// 96-bit lock field and its read lock bit 2n+1: LOCKS_LO holds slots 0-15,
+// LOCKS_HI 16-31 and LOCKS_SPARE 32-47.
+// ============================================================================
+static constexpr unsigned int LOCK_SLOT_PUBK_REVOKE      = 8;
+static constexpr unsigned int LOCK_SLOT_REQUIRED_SIGNERS = 21;
+static constexpr unsigned int LOCK_SLOT_REQUIRED_ALGS    = 22;
+static constexpr unsigned int LOCK_SLOT_SIGNATURE_REVOKE = 32;
+static constexpr unsigned int LOCK_SLOT_VERIFIER_REVOKE  = 41;
+static constexpr unsigned int LOCK_SLOT_VERIFIER_VERSION = 42;
+
+/// The signing-policy slots. Their read locks are tied to 0, and their write locks
+/// sense as 0 whatever the fuse holds, so only firmware sets them, once per boot.
+static constexpr unsigned int POLICY_LOCK_SLOTS[] = {
+    LOCK_SLOT_PUBK_REVOKE,      LOCK_SLOT_REQUIRED_SIGNERS, LOCK_SLOT_REQUIRED_ALGS,
+    LOCK_SLOT_SIGNATURE_REVOKE, LOCK_SLOT_VERIFIER_REVOKE,  LOCK_SLOT_VERIFIER_VERSION};
+
+/// Policy slots whose write lock blocks programming but not shadow writes.
+static constexpr unsigned int SHADOW_WRITABLE_LOCK_SLOTS[] = {
+    LOCK_SLOT_REQUIRED_SIGNERS, LOCK_SLOT_REQUIRED_ALGS};
+
+static constexpr unsigned int LOCK_BANKS = 3;   ///< LOCKS_LO, LOCKS_HI, LOCKS_SPARE
+
+constexpr unsigned int lock_bank(unsigned int slot)      { return slot / 16u; }
+constexpr unsigned int lock_write_bit(unsigned int slot) { return 2u * (slot % 16u); }
+
+/// Mask, within one lock bank, of the write-lock (read = false) or read-lock bits of
+/// the given slots.
+template<size_t N>
+constexpr uint32_t lock_bank_mask(const unsigned int (&slots)[N], unsigned int bank, bool read)
+{
+    uint32_t mask = 0;
+    for (unsigned int slot : slots)
+        if (lock_bank(slot) == bank)
+            mask |= 1u << (lock_write_bit(slot) + (read ? 1u : 0u));
+    return mask;
+}
+
+/// Lock bits that always read 0 (TIED_ZERO_LOCKS).
+constexpr uint32_t tied_zero_locks(unsigned int bank)
+{
+    return lock_bank_mask(POLICY_LOCK_SLOTS, bank, true);
+}
+
+/// Lock bits that sense as 0 (SENSE_ZERO_LOCKS, together with the tied-zero bits).
+constexpr uint32_t sense_zero_locks(unsigned int bank)
+{
+    return lock_bank_mask(POLICY_LOCK_SLOTS, bank, false) | tied_zero_locks(bank);
+}
+
+/// Write-lock bits that do not block shadow writes (SHADOW_WRITE_EXEMPT_LOCKS).
+constexpr uint32_t shadow_write_exempt_locks(unsigned int bank)
+{
+    return lock_bank_mask(SHADOW_WRITABLE_LOCK_SLOTS, bank, false);
+}
 
 /// Fuse-array word a shadow register mirrors: the shadow map and the array are the
 /// same 8192 bits, so the word is the register's offset within SEP_EFUSE_MAP / 4.
@@ -175,8 +235,8 @@ public:
         RMA_CHIPLET_TOKEN_READ_LOCK (reg_name + ".RMA_CHIPLET_TOKEN_READ_LOCK", *this, 13, 1),
         CLASS_KEY_WRITE_LOCK       (reg_name + ".CLASS_KEY_WRITE_LOCK",         *this, 14, 1),
         CLASS_KEY_READ_LOCK        (reg_name + ".CLASS_KEY_READ_LOCK",          *this, 15, 1),
-        CHIPLET_PUBK_SEL_WRITE_LOCK(reg_name + ".CHIPLET_PUBK_SEL_WRITE_LOCK", *this, 16, 1),
-        CHIPLET_PUBK_SEL_READ_LOCK (reg_name + ".CHIPLET_PUBK_SEL_READ_LOCK",  *this, 17, 1),
+        PUBK_REVOKE_WRITE_LOCK     (reg_name + ".PUBK_REVOKE_WRITE_LOCK",      *this, 16, 1),
+        RESERVED_17                (reg_name + ".RESERVED_17",                 *this, 17, 1),
         BL1_VERSION_WRITE_LOCK     (reg_name + ".BL1_VERSION_WRITE_LOCK",       *this, 18, 1),
         BL1_VERSION_READ_LOCK      (reg_name + ".BL1_VERSION_READ_LOCK",        *this, 19, 1),
         BL2_VERSION_WRITE_LOCK     (reg_name + ".BL2_VERSION_WRITE_LOCK",       *this, 20, 1),
@@ -223,8 +283,8 @@ public:
     regmodel::Bitfield<N> RMA_CHIPLET_TOKEN_READ_LOCK;  ///< [13]  Prevents reads of RMA_CHIPLET_TOKEN
     regmodel::Bitfield<N> CLASS_KEY_WRITE_LOCK;         ///< [14]  Prevents further writes to CLASS_KEY
     regmodel::Bitfield<N> CLASS_KEY_READ_LOCK;          ///< [15]  Prevents reads of CLASS_KEY
-    regmodel::Bitfield<N> CHIPLET_PUBK_SEL_WRITE_LOCK;  ///< [16]  Prevents further writes to CHIPLET_PUBK_REVOKE
-    regmodel::Bitfield<N> CHIPLET_PUBK_SEL_READ_LOCK;   ///< [17]  Prevents reads of CHIPLET_PUBK_REVOKE
+    regmodel::Bitfield<N> PUBK_REVOKE_WRITE_LOCK;       ///< [16]  Policy slot 8: senses as 0; blocks programs and writes of PUBK_REVOKE
+    regmodel::Bitfield<N> RESERVED_17;                  ///< [17]  Policy slot 8 read lock, tied to 0
     regmodel::Bitfield<N> BL1_VERSION_WRITE_LOCK;       ///< [18]  Prevents further writes to BL1_VERSION
     regmodel::Bitfield<N> BL1_VERSION_READ_LOCK;        ///< [19]  Prevents reads of BL1_VERSION
     regmodel::Bitfield<N> BL2_VERSION_WRITE_LOCK;       ///< [20]  Prevents further writes to BL2_VERSION
@@ -244,8 +304,9 @@ public:
 /**
  * LOCKS_HI — Write-Lock / Read-Lock pairs for the upper shadow register set
  *
- * Covers STATUS_RPT, SEP_ROM_CTRL, SEP_SPI_CTRL, PUBLIC_KEY hashes, and
- * eight RESERVED groups. Same WOSET semantics as LOCKS_LO.
+ * Bits [63:32] of LOCKS: slots 16-31, STATUS_RPT through SEP_SYS_ID. Same WOSET
+ * semantics as LOCKS_LO; bits 10 and 12 are policy write locks, 11 and 13 their
+ * tied-zero read locks.
  *
  * Access : Write-Set-Only (WOSET via efuse_model callback); reads return accumulated value
  * Reset  : 0x00000000
@@ -266,32 +327,32 @@ public:
         SEP_ROM_CTRL_READ_LOCK       (reg_name + ".SEP_ROM_CTRL_READ_LOCK",        *this,  3, 1),
         SYSCLK_FREQ_MHZ_WRITE_LOCK   (reg_name + ".SYSCLK_FREQ_MHZ_WRITE_LOCK",    *this,  4, 1),
         SYSCLK_FREQ_MHZ_READ_LOCK    (reg_name + ".SYSCLK_FREQ_MHZ_READ_LOCK",     *this,  5, 1),
-        SEP_PUBLIC_KEY_HASH_0_WRITE_LOCK(reg_name + ".SEP_PUBLIC_KEY_HASH_0_WRITE_LOCK", *this, 6, 1),
-        SEP_PUBLIC_KEY_HASH_0_READ_LOCK (reg_name + ".SEP_PUBLIC_KEY_HASH_0_READ_LOCK",  *this, 7, 1),
-        SEP_PUBLIC_KEY_HASH_1_WRITE_LOCK(reg_name + ".SEP_PUBLIC_KEY_HASH_1_WRITE_LOCK", *this, 8, 1),
-        SEP_PUBLIC_KEY_HASH_1_READ_LOCK (reg_name + ".SEP_PUBLIC_KEY_HASH_1_READ_LOCK",  *this, 9, 1),
-        RESERVED_0_WRITE_LOCK        (reg_name + ".RESERVED_0_WRITE_LOCK",  *this, 10, 1),
-        RESERVED_0_READ_LOCK         (reg_name + ".RESERVED_0_READ_LOCK",   *this, 11, 1),
-        RESERVED_1_WRITE_LOCK        (reg_name + ".RESERVED_1_WRITE_LOCK",  *this, 12, 1),
-        RESERVED_1_READ_LOCK         (reg_name + ".RESERVED_1_READ_LOCK",   *this, 13, 1),
-        RESERVED_2_WRITE_LOCK        (reg_name + ".RESERVED_2_WRITE_LOCK",  *this, 14, 1),
-        RESERVED_2_READ_LOCK         (reg_name + ".RESERVED_2_READ_LOCK",   *this, 15, 1),
-        RESERVED_3_WRITE_LOCK        (reg_name + ".RESERVED_3_WRITE_LOCK",  *this, 16, 1),
-        RESERVED_3_READ_LOCK         (reg_name + ".RESERVED_3_READ_LOCK",   *this, 17, 1),
-        RESERVED_4_WRITE_LOCK        (reg_name + ".RESERVED_4_WRITE_LOCK",  *this, 18, 1),
-        RESERVED_4_READ_LOCK         (reg_name + ".RESERVED_4_READ_LOCK",   *this, 19, 1),
-        RESERVED_5_WRITE_LOCK        (reg_name + ".RESERVED_5_WRITE_LOCK",  *this, 20, 1),
-        RESERVED_5_READ_LOCK         (reg_name + ".RESERVED_5_READ_LOCK",   *this, 21, 1),
-        RESERVED_6_WRITE_LOCK        (reg_name + ".RESERVED_6_WRITE_LOCK",  *this, 22, 1),
-        RESERVED_6_READ_LOCK         (reg_name + ".RESERVED_6_READ_LOCK",   *this, 23, 1),
-        RESERVED_7_WRITE_LOCK        (reg_name + ".RESERVED_7_WRITE_LOCK",  *this, 24, 1),
-        RESERVED_7_READ_LOCK         (reg_name + ".RESERVED_7_READ_LOCK",   *this, 25, 1),
-        RESERVED_LAST_256_WRITE_LOCK (reg_name + ".RESERVED_LAST_256_WRITE_LOCK", *this, 26, 1),
-        RESERVED_LAST_256_READ_LOCK  (reg_name + ".RESERVED_LAST_256_READ_LOCK",  *this, 27, 1),
-        RESERVED_LAST_64_WRITE_LOCK  (reg_name + ".RESERVED_LAST_64_WRITE_LOCK",  *this, 28, 1),
-        RESERVED_LAST_64_READ_LOCK   (reg_name + ".RESERVED_LAST_64_READ_LOCK",   *this, 29, 1),
-        RESERVED_LAST_32_WRITE_LOCK  (reg_name + ".RESERVED_LAST_32_WRITE_LOCK",  *this, 30, 1),
-        RESERVED_LAST_32_READ_LOCK   (reg_name + ".RESERVED_LAST_32_READ_LOCK",   *this, 31, 1)
+        CHIPLET_PUBK_HASH0_WRITE_LOCK    (reg_name + ".CHIPLET_PUBK_HASH0_WRITE_LOCK",     *this,  6, 1),
+        CHIPLET_PUBK_HASH0_READ_LOCK     (reg_name + ".CHIPLET_PUBK_HASH0_READ_LOCK",      *this,  7, 1),
+        CHIPLET_PUBK_HASH1_WRITE_LOCK    (reg_name + ".CHIPLET_PUBK_HASH1_WRITE_LOCK",     *this,  8, 1),
+        CHIPLET_PUBK_HASH1_READ_LOCK     (reg_name + ".CHIPLET_PUBK_HASH1_READ_LOCK",      *this,  9, 1),
+        REQUIRED_SIGNERS_WRITE_LOCK      (reg_name + ".REQUIRED_SIGNERS_WRITE_LOCK",       *this, 10, 1),
+        RESERVED_43                      (reg_name + ".RESERVED_43",                       *this, 11, 1),
+        REQUIRED_ALGS_WRITE_LOCK         (reg_name + ".REQUIRED_ALGS_WRITE_LOCK",          *this, 12, 1),
+        RESERVED_45                      (reg_name + ".RESERVED_45",                       *this, 13, 1),
+        CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK(reg_name + ".CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK", *this, 14, 1),
+        CHIPLET_PUBK_PQC_HASH0_READ_LOCK (reg_name + ".CHIPLET_PUBK_PQC_HASH0_READ_LOCK",  *this, 15, 1),
+        CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK(reg_name + ".CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK", *this, 16, 1),
+        CHIPLET_PUBK_PQC_HASH1_READ_LOCK (reg_name + ".CHIPLET_PUBK_PQC_HASH1_READ_LOCK",  *this, 17, 1),
+        SIP_PUBK_PQC_HASH0_WRITE_LOCK    (reg_name + ".SIP_PUBK_PQC_HASH0_WRITE_LOCK",     *this, 18, 1),
+        SIP_PUBK_PQC_HASH0_READ_LOCK     (reg_name + ".SIP_PUBK_PQC_HASH0_READ_LOCK",      *this, 19, 1),
+        SYS_PUBK_PQC_HASH_WRITE_LOCK     (reg_name + ".SYS_PUBK_PQC_HASH_WRITE_LOCK",      *this, 20, 1),
+        SYS_PUBK_PQC_HASH_READ_LOCK      (reg_name + ".SYS_PUBK_PQC_HASH_READ_LOCK",       *this, 21, 1),
+        SIP_PUBK_HASH1_WRITE_LOCK        (reg_name + ".SIP_PUBK_HASH1_WRITE_LOCK",         *this, 22, 1),
+        SIP_PUBK_HASH1_READ_LOCK         (reg_name + ".SIP_PUBK_HASH1_READ_LOCK",          *this, 23, 1),
+        SIP_PUBK_PQC_HASH1_WRITE_LOCK    (reg_name + ".SIP_PUBK_PQC_HASH1_WRITE_LOCK",     *this, 24, 1),
+        SIP_PUBK_PQC_HASH1_READ_LOCK     (reg_name + ".SIP_PUBK_PQC_HASH1_READ_LOCK",      *this, 25, 1),
+        SEP_CHIPLET_ID_WRITE_LOCK        (reg_name + ".SEP_CHIPLET_ID_WRITE_LOCK",         *this, 26, 1),
+        SEP_CHIPLET_ID_READ_LOCK         (reg_name + ".SEP_CHIPLET_ID_READ_LOCK",          *this, 27, 1),
+        SEP_SIP_ID_WRITE_LOCK            (reg_name + ".SEP_SIP_ID_WRITE_LOCK",             *this, 28, 1),
+        SEP_SIP_ID_READ_LOCK             (reg_name + ".SEP_SIP_ID_READ_LOCK",              *this, 29, 1),
+        SEP_SYS_ID_WRITE_LOCK            (reg_name + ".SEP_SYS_ID_WRITE_LOCK",             *this, 30, 1),
+        SEP_SYS_ID_READ_LOCK             (reg_name + ".SEP_SYS_ID_READ_LOCK",              *this, 31, 1)
     {
         this->set_read_write_restrictions(memory);
     }
@@ -314,37 +375,39 @@ public:
     regmodel::Bitfield<N> SEP_ROM_CTRL_READ_LOCK;         ///< [3]     Prevents reads of SEP_ROM_CTRL
     regmodel::Bitfield<N> SYSCLK_FREQ_MHZ_WRITE_LOCK;     ///< [4]     Prevents further writes to SYSCLK_FREQ_MHZ
     regmodel::Bitfield<N> SYSCLK_FREQ_MHZ_READ_LOCK;      ///< [5]     Prevents reads of SYSCLK_FREQ_MHZ
-    regmodel::Bitfield<N> SEP_PUBLIC_KEY_HASH_0_WRITE_LOCK; ///< [6]   Prevents further writes to PUBLIC_KEY_0
-    regmodel::Bitfield<N> SEP_PUBLIC_KEY_HASH_0_READ_LOCK;  ///< [7]   Prevents reads of PUBLIC_KEY_0
-    regmodel::Bitfield<N> SEP_PUBLIC_KEY_HASH_1_WRITE_LOCK; ///< [8]   Prevents further writes to PUBLIC_KEY_1
-    regmodel::Bitfield<N> SEP_PUBLIC_KEY_HASH_1_READ_LOCK;  ///< [9]   Prevents reads of PUBLIC_KEY_1
-    regmodel::Bitfield<N> RESERVED_0_WRITE_LOCK;          ///< [10]
-    regmodel::Bitfield<N> RESERVED_0_READ_LOCK;           ///< [11]
-    regmodel::Bitfield<N> RESERVED_1_WRITE_LOCK;          ///< [12]
-    regmodel::Bitfield<N> RESERVED_1_READ_LOCK;           ///< [13]
-    regmodel::Bitfield<N> RESERVED_2_WRITE_LOCK;          ///< [14]
-    regmodel::Bitfield<N> RESERVED_2_READ_LOCK;           ///< [15]
-    regmodel::Bitfield<N> RESERVED_3_WRITE_LOCK;          ///< [16]
-    regmodel::Bitfield<N> RESERVED_3_READ_LOCK;           ///< [17]
-    regmodel::Bitfield<N> RESERVED_4_WRITE_LOCK;          ///< [18]
-    regmodel::Bitfield<N> RESERVED_4_READ_LOCK;           ///< [19]
-    regmodel::Bitfield<N> RESERVED_5_WRITE_LOCK;          ///< [20]
-    regmodel::Bitfield<N> RESERVED_5_READ_LOCK;           ///< [21]
-    regmodel::Bitfield<N> RESERVED_6_WRITE_LOCK;          ///< [22]
-    regmodel::Bitfield<N> RESERVED_6_READ_LOCK;           ///< [23]
-    regmodel::Bitfield<N> RESERVED_7_WRITE_LOCK;          ///< [24]
-    regmodel::Bitfield<N> RESERVED_7_READ_LOCK;           ///< [25]
-    regmodel::Bitfield<N> RESERVED_LAST_256_WRITE_LOCK;   ///< [26]
-    regmodel::Bitfield<N> RESERVED_LAST_256_READ_LOCK;    ///< [27]
-    regmodel::Bitfield<N> RESERVED_LAST_64_WRITE_LOCK;    ///< [28]
-    regmodel::Bitfield<N> RESERVED_LAST_64_READ_LOCK;     ///< [29]
-    regmodel::Bitfield<N> RESERVED_LAST_32_WRITE_LOCK;    ///< [30]
-    regmodel::Bitfield<N> RESERVED_LAST_32_READ_LOCK;     ///< [31]
+    regmodel::Bitfield<N> CHIPLET_PUBK_HASH0_WRITE_LOCK;     ///< [6]   slot 19
+    regmodel::Bitfield<N> CHIPLET_PUBK_HASH0_READ_LOCK;      ///< [7]
+    regmodel::Bitfield<N> CHIPLET_PUBK_HASH1_WRITE_LOCK;     ///< [8]   slot 20
+    regmodel::Bitfield<N> CHIPLET_PUBK_HASH1_READ_LOCK;      ///< [9]
+    regmodel::Bitfield<N> REQUIRED_SIGNERS_WRITE_LOCK;       ///< [10]  policy slot 21: blocks programs only
+    regmodel::Bitfield<N> RESERVED_43;                       ///< [11]  tied to 0
+    regmodel::Bitfield<N> REQUIRED_ALGS_WRITE_LOCK;          ///< [12]  policy slot 22: blocks programs only
+    regmodel::Bitfield<N> RESERVED_45;                       ///< [13]  tied to 0
+    regmodel::Bitfield<N> CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK; ///< [14]  slot 23
+    regmodel::Bitfield<N> CHIPLET_PUBK_PQC_HASH0_READ_LOCK;  ///< [15]
+    regmodel::Bitfield<N> CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK; ///< [16]  slot 24
+    regmodel::Bitfield<N> CHIPLET_PUBK_PQC_HASH1_READ_LOCK;  ///< [17]
+    regmodel::Bitfield<N> SIP_PUBK_PQC_HASH0_WRITE_LOCK;     ///< [18]  slot 25
+    regmodel::Bitfield<N> SIP_PUBK_PQC_HASH0_READ_LOCK;      ///< [19]
+    regmodel::Bitfield<N> SYS_PUBK_PQC_HASH_WRITE_LOCK;      ///< [20]  slot 26
+    regmodel::Bitfield<N> SYS_PUBK_PQC_HASH_READ_LOCK;       ///< [21]
+    regmodel::Bitfield<N> SIP_PUBK_HASH1_WRITE_LOCK;         ///< [22]  slot 27
+    regmodel::Bitfield<N> SIP_PUBK_HASH1_READ_LOCK;          ///< [23]
+    regmodel::Bitfield<N> SIP_PUBK_PQC_HASH1_WRITE_LOCK;     ///< [24]  slot 28
+    regmodel::Bitfield<N> SIP_PUBK_PQC_HASH1_READ_LOCK;      ///< [25]
+    regmodel::Bitfield<N> SEP_CHIPLET_ID_WRITE_LOCK;         ///< [26]  slot 29
+    regmodel::Bitfield<N> SEP_CHIPLET_ID_READ_LOCK;          ///< [27]
+    regmodel::Bitfield<N> SEP_SIP_ID_WRITE_LOCK;             ///< [28]  slot 30
+    regmodel::Bitfield<N> SEP_SIP_ID_READ_LOCK;              ///< [29]
+    regmodel::Bitfield<N> SEP_SYS_ID_WRITE_LOCK;             ///< [30]  slot 31
+    regmodel::Bitfield<N> SEP_SYS_ID_READ_LOCK;              ///< [31]
 };
 
 /**
  * LOCKS_SPARE — upper 32 bits of the 96-bit LOCK field (RDL @0x8).
- * Slots 32-40 lock spare0-spare8; [31:18] reserved. WOSET.
+ * Slot 32 SIGNATURE_REVOKE, 33-40 spare0-spare7 (spare7 with spare7_hi), 41
+ * VERIFIER_REVOKE, 42 VERIFIER_VERSION; [31:22] slots 43-47, unassigned. WOSET.
+ * Bits 0, 18 and 20 are policy write locks, 1, 19 and 21 their tied-zero read locks.
  */
 template<unsigned int N>
 class LOCKS_SPARE_type : public regmodel::Reg<N>
@@ -355,25 +418,29 @@ public:
 
     LOCKS_SPARE_type(std::string reg_name, memory_type &memory, unsigned int offset)
       : regmodel::Reg<N>(reg_name, memory, offset, 0xffffffff, 0xffffffff, 0x00000000),
-        SPARE0_WRITE_LOCK(reg_name + ".SPARE0_WRITE_LOCK", *this,  0, 1),
-        SPARE0_READ_LOCK (reg_name + ".SPARE0_READ_LOCK",  *this,  1, 1),
-        SPARE1_WRITE_LOCK(reg_name + ".SPARE1_WRITE_LOCK", *this,  2, 1),
-        SPARE1_READ_LOCK (reg_name + ".SPARE1_READ_LOCK",  *this,  3, 1),
-        SPARE2_WRITE_LOCK(reg_name + ".SPARE2_WRITE_LOCK", *this,  4, 1),
-        SPARE2_READ_LOCK (reg_name + ".SPARE2_READ_LOCK",  *this,  5, 1),
-        SPARE3_WRITE_LOCK(reg_name + ".SPARE3_WRITE_LOCK", *this,  6, 1),
-        SPARE3_READ_LOCK (reg_name + ".SPARE3_READ_LOCK",  *this,  7, 1),
-        SPARE4_WRITE_LOCK(reg_name + ".SPARE4_WRITE_LOCK", *this,  8, 1),
-        SPARE4_READ_LOCK (reg_name + ".SPARE4_READ_LOCK",  *this,  9, 1),
-        SPARE5_WRITE_LOCK(reg_name + ".SPARE5_WRITE_LOCK", *this, 10, 1),
-        SPARE5_READ_LOCK (reg_name + ".SPARE5_READ_LOCK",  *this, 11, 1),
-        SPARE6_WRITE_LOCK(reg_name + ".SPARE6_WRITE_LOCK", *this, 12, 1),
-        SPARE6_READ_LOCK (reg_name + ".SPARE6_READ_LOCK",  *this, 13, 1),
-        SPARE7_WRITE_LOCK(reg_name + ".SPARE7_WRITE_LOCK", *this, 14, 1),
-        SPARE7_READ_LOCK (reg_name + ".SPARE7_READ_LOCK",  *this, 15, 1),
-        SPARE8_WRITE_LOCK(reg_name + ".SPARE8_WRITE_LOCK", *this, 16, 1),
-        SPARE8_READ_LOCK (reg_name + ".SPARE8_READ_LOCK",  *this, 17, 1),
-        SPARE_LOCK_RSVD  (reg_name + ".SPARE_LOCK_RSVD",   *this, 18, 14)
+        SIGNATURE_REVOKE_WRITE_LOCK(reg_name + ".SIGNATURE_REVOKE_WRITE_LOCK", *this,  0, 1),
+        RESERVED_1       (reg_name + ".RESERVED_1",        *this,  1, 1),
+        SPARE0_WRITE_LOCK(reg_name + ".SPARE0_WRITE_LOCK", *this,  2, 1),
+        SPARE0_READ_LOCK (reg_name + ".SPARE0_READ_LOCK",  *this,  3, 1),
+        SPARE1_WRITE_LOCK(reg_name + ".SPARE1_WRITE_LOCK", *this,  4, 1),
+        SPARE1_READ_LOCK (reg_name + ".SPARE1_READ_LOCK",  *this,  5, 1),
+        SPARE2_WRITE_LOCK(reg_name + ".SPARE2_WRITE_LOCK", *this,  6, 1),
+        SPARE2_READ_LOCK (reg_name + ".SPARE2_READ_LOCK",  *this,  7, 1),
+        SPARE3_WRITE_LOCK(reg_name + ".SPARE3_WRITE_LOCK", *this,  8, 1),
+        SPARE3_READ_LOCK (reg_name + ".SPARE3_READ_LOCK",  *this,  9, 1),
+        SPARE4_WRITE_LOCK(reg_name + ".SPARE4_WRITE_LOCK", *this, 10, 1),
+        SPARE4_READ_LOCK (reg_name + ".SPARE4_READ_LOCK",  *this, 11, 1),
+        SPARE5_WRITE_LOCK(reg_name + ".SPARE5_WRITE_LOCK", *this, 12, 1),
+        SPARE5_READ_LOCK (reg_name + ".SPARE5_READ_LOCK",  *this, 13, 1),
+        SPARE6_WRITE_LOCK(reg_name + ".SPARE6_WRITE_LOCK", *this, 14, 1),
+        SPARE6_READ_LOCK (reg_name + ".SPARE6_READ_LOCK",  *this, 15, 1),
+        SPARE7_WRITE_LOCK(reg_name + ".SPARE7_WRITE_LOCK", *this, 16, 1),
+        SPARE7_READ_LOCK (reg_name + ".SPARE7_READ_LOCK",  *this, 17, 1),
+        VERIFIER_REVOKE_WRITE_LOCK (reg_name + ".VERIFIER_REVOKE_WRITE_LOCK",  *this, 18, 1),
+        RESERVED_19      (reg_name + ".RESERVED_19",       *this, 19, 1),
+        VERIFIER_VERSION_WRITE_LOCK(reg_name + ".VERIFIER_VERSION_WRITE_LOCK", *this, 20, 1),
+        RESERVED_21      (reg_name + ".RESERVED_21",       *this, 21, 1),
+        SPARE_LOCK_RSVD  (reg_name + ".SPARE_LOCK_RSVD",   *this, 22, 10)
     {
         this->set_read_write_restrictions(memory);
     }
@@ -390,6 +457,8 @@ public:
     using regmodel::Reg<N>::operator>>=;
     using regmodel::Reg<N>::operator<<=;
 
+    regmodel::Bitfield<N> SIGNATURE_REVOKE_WRITE_LOCK;
+    regmodel::Bitfield<N> RESERVED_1;
     regmodel::Bitfield<N> SPARE0_WRITE_LOCK;
     regmodel::Bitfield<N> SPARE0_READ_LOCK;
     regmodel::Bitfield<N> SPARE1_WRITE_LOCK;
@@ -406,8 +475,10 @@ public:
     regmodel::Bitfield<N> SPARE6_READ_LOCK;
     regmodel::Bitfield<N> SPARE7_WRITE_LOCK;
     regmodel::Bitfield<N> SPARE7_READ_LOCK;
-    regmodel::Bitfield<N> SPARE8_WRITE_LOCK;
-    regmodel::Bitfield<N> SPARE8_READ_LOCK;
+    regmodel::Bitfield<N> VERIFIER_REVOKE_WRITE_LOCK;
+    regmodel::Bitfield<N> RESERVED_19;
+    regmodel::Bitfield<N> VERIFIER_VERSION_WRITE_LOCK;
+    regmodel::Bitfield<N> RESERVED_21;
     regmodel::Bitfield<N> SPARE_LOCK_RSVD;
 };
 
@@ -848,7 +919,7 @@ public:
 };
 
 /**
- * CHIPLET_PUBK_REVOKE_type — Chiplet Public Key Revocation bitmap (WOSET)
+ * PUBK_REVOKE_type — Public Key Revocation bitmap (WOSET)
  *
  * Each bit revokes one public key slot. Write-set-only per RTL WRITE_SET_ONLY
  * attribute; implemented via callback.
@@ -857,14 +928,14 @@ public:
  * Reset  : 0x00000000
  */
 template<unsigned int N>
-class CHIPLET_PUBK_REVOKE_type : public regmodel::Reg<N>
+class PUBK_REVOKE_type : public regmodel::Reg<N>
 {
 public:
     using typename regmodel::Reg<N>::memory_type;
     typedef typename regmodel::Word<N>::wordtype DT;
 
     // read_mask=0xFFFFFFFF, write_mask=0xFFFFFFFF, reset=0x0
-    CHIPLET_PUBK_REVOKE_type(std::string reg_name, memory_type &memory, unsigned int offset)
+    PUBK_REVOKE_type(std::string reg_name, memory_type &memory, unsigned int offset)
       : regmodel::Reg<N>(reg_name, memory, offset, 0xffffffff, 0xffffffff, 0x0),
         select(reg_name + ".select", *this, 0, 32)
     {
@@ -1309,6 +1380,46 @@ public:
     using regmodel::Reg<N>::operator<<=;
 
     regmodel::Bitfield<N> data; ///< [31:0] Register data (RO)
+};
+
+/**
+ * rw_word_type — Generic software-writable shadow word
+ *
+ * One 32-bit word of a signing-policy field. REQUIRED_SIGNERS is plain read/write;
+ * REQUIRED_ALGS, SIGNATURE_REVOKE, VERIFIER_REVOKE and VERIFIER_VERSION are WOSET,
+ * which efuse_model applies with a write callback.
+ *
+ * Access : Read/Write, or Write-Set-Only via efuse_model callback
+ * Reset  : 0x00000000
+ */
+template<unsigned int N>
+class rw_word_type : public regmodel::Reg<N>
+{
+public:
+    using typename regmodel::Reg<N>::memory_type;
+    typedef typename regmodel::Word<N>::wordtype DT;
+
+    // read_mask=0xFFFFFFFF, write_mask=0xFFFFFFFF, reset=0x0
+    rw_word_type(std::string reg_name, memory_type &memory, unsigned int offset)
+      : regmodel::Reg<N>(reg_name, memory, offset, 0xffffffff, 0xffffffff, 0x0),
+        data(reg_name + ".data", *this, 0, 32)
+    {
+        this->set_read_write_restrictions(memory);
+    }
+
+    using regmodel::Reg<N>::operator=;
+    using regmodel::Reg<N>::operator+=;
+    using regmodel::Reg<N>::operator-=;
+    using regmodel::Reg<N>::operator/=;
+    using regmodel::Reg<N>::operator*=;
+    using regmodel::Reg<N>::operator%=;
+    using regmodel::Reg<N>::operator^=;
+    using regmodel::Reg<N>::operator&=;
+    using regmodel::Reg<N>::operator|=;
+    using regmodel::Reg<N>::operator>>=;
+    using regmodel::Reg<N>::operator<<=;
+
+    regmodel::Bitfield<N> data; ///< [31:0] Register data
 };
 
 /**

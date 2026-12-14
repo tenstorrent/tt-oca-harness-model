@@ -47,7 +47,7 @@ public:
           RMA_SIP_TOKEN    (std::string(name) + ".RMA_SIP_TOKEN",      memory, sep_efuse::RMA_SIP_TOKEN_OFFSET/4, 1),
           RMA_CHIPLET_TOKEN(std::string(name) + ".RMA_CHIPLET_TOKEN",  memory, sep_efuse::RMA_CHIPLET_TOKEN_OFFSET/4, 1),
           CLASS_KEY        (std::string(name) + ".CLASS_KEY",           memory, sep_efuse::CLASS_KEY_OFFSET/4, 1),
-          CHIPLET_PUBK_REVOKE(std::string(name) + ".CHIPLET_PUBK_REVOKE", memory, sep_efuse::CHIPLET_PUBK_REVOKE_OFFSET/4),
+          PUBK_REVOKE      (std::string(name) + ".PUBK_REVOKE",         memory, sep_efuse::PUBK_REVOKE_OFFSET/4),
           BL1_VERSION      (std::string(name) + ".BL1_VERSION",         memory, sep_efuse::BL1_VERSION_OFFSET/4, 1),
           BL2_VERSION      (std::string(name) + ".BL2_VERSION",         memory, sep_efuse::BL2_VERSION_OFFSET/4, 1),
           CHIPLET_UID      (std::string(name) + ".CHIPLET_UID",         memory, sep_efuse::CHIPLET_UID_OFFSET/4, 1),
@@ -69,6 +69,7 @@ public:
           SEP_CHIPLET_ID         (std::string(name) + ".SEP_CHIPLET_ID", memory, sep_efuse::SEP_CHIPLET_ID_OFFSET/4, 1),
           SEP_SIP_ID             (std::string(name) + ".SEP_SIP_ID", memory, sep_efuse::SEP_SIP_ID_OFFSET/4, 1),
           SEP_SYS_ID             (std::string(name) + ".SEP_SYS_ID", memory, sep_efuse::SEP_SYS_ID_OFFSET/4, 1),
+          SIGNATURE_REVOKE       (std::string(name) + ".SIGNATURE_REVOKE", memory, sep_efuse::SIGNATURE_REVOKE_OFFSET/4, 1),
           SPARE0                 (std::string(name) + ".SPARE0", memory, sep_efuse::SPARE0_OFFSET/4, 1),
           SPARE1                 (std::string(name) + ".SPARE1", memory, sep_efuse::SPARE1_OFFSET/4, 1),
           SPARE2                 (std::string(name) + ".SPARE2", memory, sep_efuse::SPARE2_OFFSET/4, 1),
@@ -77,9 +78,11 @@ public:
           SPARE5                 (std::string(name) + ".SPARE5", memory, sep_efuse::SPARE5_OFFSET/4, 1),
           SPARE6                 (std::string(name) + ".SPARE6", memory, sep_efuse::SPARE6_OFFSET/4, 1),
           SPARE7                 (std::string(name) + ".SPARE7", memory, sep_efuse::SPARE7_OFFSET/4, 1),
-          SPARE8                 (std::string(name) + ".SPARE8", memory, sep_efuse::SPARE8_OFFSET/4, 1),
-          REQUIRED_SIGNERS       (std::string(name) + ".REQUIRED_SIGNERS", memory, sep_efuse::REQUIRED_SIGNERS_OFFSET/4),
-          REQUIRED_ALGS          (std::string(name) + ".REQUIRED_ALGS", memory, sep_efuse::REQUIRED_ALGS_OFFSET/4),
+          SPARE7_HI              (std::string(name) + ".SPARE7_HI", memory, sep_efuse::SPARE7_HI_OFFSET/4, 1),
+          VERIFIER_REVOKE        (std::string(name) + ".VERIFIER_REVOKE", memory, sep_efuse::VERIFIER_REVOKE_OFFSET/4, 1),
+          VERIFIER_VERSION       (std::string(name) + ".VERIFIER_VERSION", memory, sep_efuse::VERIFIER_VERSION_OFFSET/4, 1),
+          REQUIRED_SIGNERS       (std::string(name) + ".REQUIRED_SIGNERS", memory, sep_efuse::REQUIRED_SIGNERS_OFFSET/4, 1),
+          REQUIRED_ALGS          (std::string(name) + ".REQUIRED_ALGS", memory, sep_efuse::REQUIRED_ALGS_OFFSET/4, 1),
 
           // ── EFUSE_INTERFACE_CTRL ─────────────────────────────────────────
           EFUSE_INTERFACE_CTRL_STATUS    (std::string(name) + ".EFUSE_INTERFACE_CTRL_STATUS",     memory, sep_efuse::EFUSE_INTERFACE_CTRL_STATUS_OFFSET/4),
@@ -125,7 +128,7 @@ public:
     regmodel::RegVector<sep_efuse::RMA_SIP_TOKEN_type<32>,    8> RMA_SIP_TOKEN;
     regmodel::RegVector<sep_efuse::RMA_CHIPLET_TOKEN_type<32>,8> RMA_CHIPLET_TOKEN;
     regmodel::RegVector<sep_efuse::CLASS_KEY_type<32>,        8> CLASS_KEY;
-    sep_efuse::CHIPLET_PUBK_REVOKE_type<32>               CHIPLET_PUBK_REVOKE;
+    sep_efuse::PUBK_REVOKE_type<32>                       PUBK_REVOKE;
     regmodel::RegVector<sep_efuse::BL1_VERSION_type<32>,      8> BL1_VERSION;
     regmodel::RegVector<sep_efuse::BL2_VERSION_type<32>,      8> BL2_VERSION;
     regmodel::RegVector<sep_efuse::CHIPLET_UID_type<32>,      8> CHIPLET_UID;
@@ -147,6 +150,7 @@ public:
     regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SEP_CHIPLET_ID;
     regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SEP_SIP_ID;
     regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SEP_SYS_ID;
+    regmodel::RegVector<sep_efuse::rw_word_type<32>, 2>  SIGNATURE_REVOKE;
     regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SPARE0;
     regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SPARE1;
     regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SPARE2;
@@ -154,10 +158,12 @@ public:
     regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SPARE4;
     regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SPARE5;
     regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SPARE6;
-    regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SPARE7;
-    regmodel::RegVector<sep_efuse::ro_stub_type<32>, 8>  SPARE8;
-    sep_efuse::ro_stub_type<32>                     REQUIRED_SIGNERS;
-    sep_efuse::ro_stub_type<32>                     REQUIRED_ALGS;
+    regmodel::RegVector<sep_efuse::ro_stub_type<32>, 4>  SPARE7;
+    regmodel::RegVector<sep_efuse::ro_stub_type<32>, 2>  SPARE7_HI;
+    regmodel::RegVector<sep_efuse::rw_word_type<32>, 4>  VERIFIER_REVOKE;
+    regmodel::RegVector<sep_efuse::rw_word_type<32>, 2>  VERIFIER_VERSION;
+    regmodel::RegVector<sep_efuse::rw_word_type<32>, 2>  REQUIRED_SIGNERS;
+    regmodel::RegVector<sep_efuse::rw_word_type<32>, 2>  REQUIRED_ALGS;
 
     // EFUSE_INTERFACE_CTRL registers
     sep_efuse::EFUSE_INTERFACE_CTRL_STATUS_type<32>  EFUSE_INTERFACE_CTRL_STATUS;

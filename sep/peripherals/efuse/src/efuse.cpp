@@ -29,7 +29,7 @@ efuse_model::efuse_model(sc_module_name n, int log_verbosity)
     , sip_dis_hi("sip_dis_hi", 0u)
     , sys_dis_lo("sys_dis_lo", 0u)
     , sys_dis_hi("sys_dis_hi", 0u)
-    , chiplet_pubk_revoke("chiplet_pubk_revoke", 0u)
+    , pubk_revoke("pubk_revoke", 0u)
     , status_rpt("status_rpt", 0u)
     , sep_rom_ctrl("sep_rom_ctrl", 0u)
     , sysclk_freq_mhz("sysclk_freq_mhz", 0u)
@@ -63,7 +63,7 @@ efuse_model::efuse_model(sc_module_name n, int log_verbosity)
     , m_lc_state_val(0)
     , m_sip_dis_lo_val(0), m_sip_dis_hi_val(0)
     , m_sys_dis_lo_val(0), m_sys_dis_hi_val(0)
-    , m_chiplet_pubk_revoke_val(0)
+    , m_pubk_revoke_val(0)
     , m_bl1_version_val{}
     , m_bl2_version_val{}
 {
@@ -133,8 +133,15 @@ void efuse_model::register_callbacks()
     memory.register_write_callback(
         [this](uint32_t v){ return handle_write_SYS_DIS_HI(v); }, SYS_DIS_HI.offset);
     memory.register_write_callback(
-        [this](uint32_t v){ return handle_write_CHIPLET_PUBK_REVOKE(v); },
-        CHIPLET_PUBK_REVOKE.offset);
+        [this](uint32_t v){ return handle_write_PUBK_REVOKE(v); },
+        PUBK_REVOKE.offset);
+    for (unsigned int i = 0; i < 2; i++) {
+        register_woset_callback(REQUIRED_ALGS[i]);
+        register_woset_callback(SIGNATURE_REVOKE[i]);
+        register_woset_callback(VERIFIER_VERSION[i]);
+    }
+    for (unsigned int i = 0; i < 4; i++)
+        register_woset_callback(VERIFIER_REVOKE[i]);
     for (int i = 0; i < 8; i++) {
         memory.register_write_callback(
             [this, i](uint32_t v){ return handle_write_BL1_VERSION(i, v); },
@@ -159,6 +166,15 @@ void efuse_model::register_callbacks()
 
     register_lock_read_callbacks();
     register_lock_write_callbacks();
+}
+
+void efuse_model::register_woset_callback(regmodel::Reg<32> &reg)
+{
+    memory.register_write_callback(
+        [&reg](uint32_t v) {
+            reg = static_cast<uint32_t>(reg) | v;
+            return true;
+        }, reg.offset);
 }
 
 // =============================================================================
@@ -328,6 +344,11 @@ void efuse_model::apply_transient_rma()
 // is the same 8192 bits, so its register for array word W sits at backing-store
 // word k_map_word + W. LOCKS_LO and LOCKS_HI are deliberately absent: they govern
 // other fields and are themselves always readable, sticky rather than lockable.
+//
+// The signing-policy slots (sep_efuse::POLICY_LOCK_SLOTS) follow efuse_shadow_regs.sv's
+// TIED_ZERO_LOCKS, SENSE_ZERO_LOCKS and SHADOW_WRITE_EXEMPT_LOCKS: their read locks
+// never set, their write locks sense as 0 and only firmware sets them, and the write
+// locks of REQUIRED_SIGNERS and REQUIRED_ALGS block programs but not shadow writes.
 // =============================================================================
 
 namespace {
@@ -341,48 +362,50 @@ constexpr unsigned int k_last(unsigned int byte_off, unsigned int n_words)
 }  // namespace
 
 const efuse_model::lock_region efuse_model::k_lock_regions[] = {
-    // first        last          hi     write-lock bit
-    // LC_STATE ignores its lock pair (bits 0-1), so it has no region.
-    { k_word(sep_efuse::SBOOT_DIS_OFFSET),           k_word(sep_efuse::SBOOT_DIS_OFFSET),           false,  2 },
-    { k_word(sep_efuse::TRANSIENT_RMA_EN_OFFSET),    k_word(sep_efuse::TRANSIENT_RMA_EN_OFFSET),    false,  4 },
-    { k_word(sep_efuse::SIP_DIS_LO_OFFSET),          k_word(sep_efuse::SIP_DIS_HI_OFFSET),          false,  6 },
-    { k_word(sep_efuse::SYS_DIS_LO_OFFSET),          k_word(sep_efuse::SYS_DIS_HI_OFFSET),          false,  8 },
-    { k_word(sep_efuse::RMA_SIP_TOKEN_OFFSET),       k_last(sep_efuse::RMA_SIP_TOKEN_OFFSET, 8),    false, 10 },
-    { k_word(sep_efuse::RMA_CHIPLET_TOKEN_OFFSET),   k_last(sep_efuse::RMA_CHIPLET_TOKEN_OFFSET, 8),false, 12 },
-    { k_word(sep_efuse::CLASS_KEY_OFFSET),           k_last(sep_efuse::CLASS_KEY_OFFSET, 8),        false, 14 },
-    { k_word(sep_efuse::CHIPLET_PUBK_REVOKE_OFFSET), k_word(sep_efuse::CHIPLET_PUBK_REVOKE_OFFSET), false, 16 },
-    { k_word(sep_efuse::BL1_VERSION_OFFSET),         k_last(sep_efuse::BL1_VERSION_OFFSET, 8),      false, 18 },
-    { k_word(sep_efuse::BL2_VERSION_OFFSET),         k_last(sep_efuse::BL2_VERSION_OFFSET, 8),      false, 20 },
-    { k_word(sep_efuse::CHIPLET_UID_OFFSET),         k_last(sep_efuse::CHIPLET_UID_OFFSET, 8),      false, 22 },
-    { k_word(sep_efuse::SIP_PUBK_HASH0_OFFSET),      k_last(sep_efuse::SIP_PUBK_HASH0_OFFSET, 8),   false, 24 },
-    { k_word(sep_efuse::SIP_UID_OFFSET),             k_last(sep_efuse::SIP_UID_OFFSET, 8),          false, 26 },
-    { k_word(sep_efuse::SYS_PUBK_HASH_OFFSET),       k_last(sep_efuse::SYS_PUBK_HASH_OFFSET, 8),    false, 28 },
-    { k_word(sep_efuse::SYS_UID_OFFSET),             k_last(sep_efuse::SYS_UID_OFFSET, 8),          false, 30 },
-    { k_word(sep_efuse::STATUS_RPT_OFFSET),          k_word(sep_efuse::STATUS_RPT_OFFSET),          true,   0 },
-    { k_word(sep_efuse::SEP_ROM_CTRL_OFFSET),        k_word(sep_efuse::SEP_ROM_CTRL_OFFSET),        true,   2 },
-    { k_word(sep_efuse::SYSCLK_FREQ_MHZ_OFFSET),     k_word(sep_efuse::SYSCLK_FREQ_MHZ_OFFSET),     true,   4 },
-    { k_word(sep_efuse::CHIPLET_PUBK_HASH0_OFFSET),  k_last(sep_efuse::CHIPLET_PUBK_HASH0_OFFSET, 8), true,  6 },
-    { k_word(sep_efuse::CHIPLET_PUBK_HASH1_OFFSET),  k_last(sep_efuse::CHIPLET_PUBK_HASH1_OFFSET, 8), true,  8 },
-    { k_word(sep_efuse::REQUIRED_SIGNERS_OFFSET),    k_word(sep_efuse::REQUIRED_SIGNERS_OFFSET),    true,  10 },
-    { k_word(sep_efuse::REQUIRED_ALGS_OFFSET),       k_word(sep_efuse::REQUIRED_ALGS_OFFSET),       true,  12 },
-    { k_word(sep_efuse::CHIPLET_PUBK_PQC_HASH0_OFFSET), k_last(sep_efuse::CHIPLET_PUBK_PQC_HASH0_OFFSET, 8), true, 14 },
-    { k_word(sep_efuse::CHIPLET_PUBK_PQC_HASH1_OFFSET), k_last(sep_efuse::CHIPLET_PUBK_PQC_HASH1_OFFSET, 8), true, 16 },
-    { k_word(sep_efuse::SIP_PUBK_PQC_HASH0_OFFSET),  k_last(sep_efuse::SIP_PUBK_PQC_HASH0_OFFSET, 8), true, 18 },
-    { k_word(sep_efuse::SYS_PUBK_PQC_HASH_OFFSET),   k_last(sep_efuse::SYS_PUBK_PQC_HASH_OFFSET, 8),  true, 20 },
-    { k_word(sep_efuse::SIP_PUBK_HASH1_OFFSET),      k_last(sep_efuse::SIP_PUBK_HASH1_OFFSET, 8),    true, 22 },
-    { k_word(sep_efuse::SIP_PUBK_PQC_HASH1_OFFSET),  k_last(sep_efuse::SIP_PUBK_PQC_HASH1_OFFSET, 8), true, 24 },
-    { k_word(sep_efuse::SEP_CHIPLET_ID_OFFSET),      k_last(sep_efuse::SEP_CHIPLET_ID_OFFSET, 8),    true, 26 },
-    { k_word(sep_efuse::SEP_SIP_ID_OFFSET),          k_last(sep_efuse::SEP_SIP_ID_OFFSET, 8),        true, 28 },
-    { k_word(sep_efuse::SEP_SYS_ID_OFFSET),          k_last(sep_efuse::SEP_SYS_ID_OFFSET, 8),        1, 30 },
-    { k_word(sep_efuse::SPARE0_OFFSET),              k_last(sep_efuse::SPARE0_OFFSET, 8),            2,  0 },
-    { k_word(sep_efuse::SPARE1_OFFSET),              k_last(sep_efuse::SPARE1_OFFSET, 8),            2,  2 },
-    { k_word(sep_efuse::SPARE2_OFFSET),              k_last(sep_efuse::SPARE2_OFFSET, 8),            2,  4 },
-    { k_word(sep_efuse::SPARE3_OFFSET),              k_last(sep_efuse::SPARE3_OFFSET, 8),            2,  6 },
-    { k_word(sep_efuse::SPARE4_OFFSET),              k_last(sep_efuse::SPARE4_OFFSET, 8),            2,  8 },
-    { k_word(sep_efuse::SPARE5_OFFSET),              k_last(sep_efuse::SPARE5_OFFSET, 8),            2, 10 },
-    { k_word(sep_efuse::SPARE6_OFFSET),              k_last(sep_efuse::SPARE6_OFFSET, 8),            2, 12 },
-    { k_word(sep_efuse::SPARE7_OFFSET),              k_last(sep_efuse::SPARE7_OFFSET, 8),            2, 14 },
-    { k_word(sep_efuse::SPARE8_OFFSET),              k_last(sep_efuse::SPARE8_OFFSET, 8),            2, 16 },
+    // first                                         last                                               slot
+    // LC_STATE (slot 0) ignores its lock pair, so it has no region.
+    { k_word(sep_efuse::SBOOT_DIS_OFFSET),           k_word(sep_efuse::SBOOT_DIS_OFFSET),                1 },
+    { k_word(sep_efuse::TRANSIENT_RMA_EN_OFFSET),    k_word(sep_efuse::TRANSIENT_RMA_EN_OFFSET),         2 },
+    { k_word(sep_efuse::SIP_DIS_LO_OFFSET),          k_word(sep_efuse::SIP_DIS_HI_OFFSET),               3 },
+    { k_word(sep_efuse::SYS_DIS_LO_OFFSET),          k_word(sep_efuse::SYS_DIS_HI_OFFSET),               4 },
+    { k_word(sep_efuse::RMA_SIP_TOKEN_OFFSET),       k_last(sep_efuse::RMA_SIP_TOKEN_OFFSET, 8),         5 },
+    { k_word(sep_efuse::RMA_CHIPLET_TOKEN_OFFSET),   k_last(sep_efuse::RMA_CHIPLET_TOKEN_OFFSET, 8),     6 },
+    { k_word(sep_efuse::CLASS_KEY_OFFSET),           k_last(sep_efuse::CLASS_KEY_OFFSET, 8),             7 },
+    { k_word(sep_efuse::PUBK_REVOKE_OFFSET),         k_word(sep_efuse::PUBK_REVOKE_OFFSET),              sep_efuse::LOCK_SLOT_PUBK_REVOKE },
+    { k_word(sep_efuse::BL1_VERSION_OFFSET),         k_last(sep_efuse::BL1_VERSION_OFFSET, 8),           9 },
+    { k_word(sep_efuse::BL2_VERSION_OFFSET),         k_last(sep_efuse::BL2_VERSION_OFFSET, 8),          10 },
+    { k_word(sep_efuse::CHIPLET_UID_OFFSET),         k_last(sep_efuse::CHIPLET_UID_OFFSET, 8),          11 },
+    { k_word(sep_efuse::SIP_PUBK_HASH0_OFFSET),      k_last(sep_efuse::SIP_PUBK_HASH0_OFFSET, 8),       12 },
+    { k_word(sep_efuse::SIP_UID_OFFSET),             k_last(sep_efuse::SIP_UID_OFFSET, 8),              13 },
+    { k_word(sep_efuse::SYS_PUBK_HASH_OFFSET),       k_last(sep_efuse::SYS_PUBK_HASH_OFFSET, 8),        14 },
+    { k_word(sep_efuse::SYS_UID_OFFSET),             k_last(sep_efuse::SYS_UID_OFFSET, 8),              15 },
+    { k_word(sep_efuse::STATUS_RPT_OFFSET),          k_word(sep_efuse::STATUS_RPT_OFFSET),              16 },
+    { k_word(sep_efuse::SEP_ROM_CTRL_OFFSET),        k_word(sep_efuse::SEP_ROM_CTRL_OFFSET),            17 },
+    { k_word(sep_efuse::SYSCLK_FREQ_MHZ_OFFSET),     k_word(sep_efuse::SYSCLK_FREQ_MHZ_OFFSET),         18 },
+    { k_word(sep_efuse::CHIPLET_PUBK_HASH0_OFFSET),  k_last(sep_efuse::CHIPLET_PUBK_HASH0_OFFSET, 8),   19 },
+    { k_word(sep_efuse::CHIPLET_PUBK_HASH1_OFFSET),  k_last(sep_efuse::CHIPLET_PUBK_HASH1_OFFSET, 8),   20 },
+    { k_word(sep_efuse::REQUIRED_SIGNERS_OFFSET),    k_last(sep_efuse::REQUIRED_SIGNERS_OFFSET, 2),     sep_efuse::LOCK_SLOT_REQUIRED_SIGNERS },
+    { k_word(sep_efuse::REQUIRED_ALGS_OFFSET),       k_last(sep_efuse::REQUIRED_ALGS_OFFSET, 2),        sep_efuse::LOCK_SLOT_REQUIRED_ALGS },
+    { k_word(sep_efuse::CHIPLET_PUBK_PQC_HASH0_OFFSET), k_last(sep_efuse::CHIPLET_PUBK_PQC_HASH0_OFFSET, 8), 23 },
+    { k_word(sep_efuse::CHIPLET_PUBK_PQC_HASH1_OFFSET), k_last(sep_efuse::CHIPLET_PUBK_PQC_HASH1_OFFSET, 8), 24 },
+    { k_word(sep_efuse::SIP_PUBK_PQC_HASH0_OFFSET),  k_last(sep_efuse::SIP_PUBK_PQC_HASH0_OFFSET, 8),   25 },
+    { k_word(sep_efuse::SYS_PUBK_PQC_HASH_OFFSET),   k_last(sep_efuse::SYS_PUBK_PQC_HASH_OFFSET, 8),    26 },
+    { k_word(sep_efuse::SIP_PUBK_HASH1_OFFSET),      k_last(sep_efuse::SIP_PUBK_HASH1_OFFSET, 8),       27 },
+    { k_word(sep_efuse::SIP_PUBK_PQC_HASH1_OFFSET),  k_last(sep_efuse::SIP_PUBK_PQC_HASH1_OFFSET, 8),   28 },
+    { k_word(sep_efuse::SEP_CHIPLET_ID_OFFSET),      k_last(sep_efuse::SEP_CHIPLET_ID_OFFSET, 8),       29 },
+    { k_word(sep_efuse::SEP_SIP_ID_OFFSET),          k_last(sep_efuse::SEP_SIP_ID_OFFSET, 8),           30 },
+    { k_word(sep_efuse::SEP_SYS_ID_OFFSET),          k_last(sep_efuse::SEP_SYS_ID_OFFSET, 8),           31 },
+    { k_word(sep_efuse::SIGNATURE_REVOKE_OFFSET),    k_last(sep_efuse::SIGNATURE_REVOKE_OFFSET, 2),     sep_efuse::LOCK_SLOT_SIGNATURE_REVOKE },
+    { k_word(sep_efuse::SPARE0_OFFSET),              k_last(sep_efuse::SPARE0_OFFSET, 8),               33 },
+    { k_word(sep_efuse::SPARE1_OFFSET),              k_last(sep_efuse::SPARE1_OFFSET, 8),               34 },
+    { k_word(sep_efuse::SPARE2_OFFSET),              k_last(sep_efuse::SPARE2_OFFSET, 8),               35 },
+    { k_word(sep_efuse::SPARE3_OFFSET),              k_last(sep_efuse::SPARE3_OFFSET, 8),               36 },
+    { k_word(sep_efuse::SPARE4_OFFSET),              k_last(sep_efuse::SPARE4_OFFSET, 8),               37 },
+    { k_word(sep_efuse::SPARE5_OFFSET),              k_last(sep_efuse::SPARE5_OFFSET, 8),               38 },
+    { k_word(sep_efuse::SPARE6_OFFSET),              k_last(sep_efuse::SPARE6_OFFSET, 8),               39 },
+    { k_word(sep_efuse::SPARE7_OFFSET),              k_last(sep_efuse::SPARE7_HI_OFFSET, 2),            40 },
+    { k_word(sep_efuse::VERIFIER_REVOKE_OFFSET),     k_last(sep_efuse::VERIFIER_REVOKE_OFFSET, 4),      sep_efuse::LOCK_SLOT_VERIFIER_REVOKE },
+    { k_word(sep_efuse::VERIFIER_VERSION_OFFSET),    k_last(sep_efuse::VERIFIER_VERSION_OFFSET, 2),     sep_efuse::LOCK_SLOT_VERIFIER_VERSION },
 };
 
 const unsigned int efuse_model::k_lock_region_count =
@@ -397,15 +420,27 @@ const efuse_model::lock_region *efuse_model::region_for_word(unsigned int word) 
     return nullptr;   // not a lockable field
 }
 
+uint32_t efuse_model::lock_bank_value(unsigned int bank) const
+{
+    return bank == 1 ? m_locks_hi_val : bank == 2 ? m_locks_spare_val : m_locks_lo_val;
+}
+
 bool efuse_model::is_write_locked(unsigned int word) const
 {
     const lock_region *r = region_for_word(word);
     if (r == nullptr)
         return false;
-    const uint32_t locks = r->lock_bank == 1 ? m_locks_hi_val
-                         : r->lock_bank == 2 ? m_locks_spare_val
-                         : m_locks_lo_val;
-    return (locks >> r->write_bit) & 1u;
+    return (lock_bank_value(sep_efuse::lock_bank(r->slot)) >> sep_efuse::lock_write_bit(r->slot)) & 1u;
+}
+
+bool efuse_model::is_shadow_write_locked(unsigned int word) const
+{
+    const lock_region *r = region_for_word(word);
+    if (r == nullptr)
+        return false;
+    const unsigned int bank = sep_efuse::lock_bank(r->slot);
+    const uint32_t locks = lock_bank_value(bank) & ~sep_efuse::shadow_write_exempt_locks(bank);
+    return (locks >> sep_efuse::lock_write_bit(r->slot)) & 1u;
 }
 
 bool efuse_model::is_read_locked(unsigned int word) const
@@ -413,10 +448,7 @@ bool efuse_model::is_read_locked(unsigned int word) const
     const lock_region *r = region_for_word(word);
     if (r == nullptr)
         return false;
-    const uint32_t locks = r->lock_bank == 1 ? m_locks_hi_val
-                         : r->lock_bank == 2 ? m_locks_spare_val
-                         : m_locks_lo_val;
-    return (locks >> (r->write_bit + 1u)) & 1u;
+    return (lock_bank_value(sep_efuse::lock_bank(r->slot)) >> (sep_efuse::lock_write_bit(r->slot) + 1u)) & 1u;
 }
 
 void efuse_model::register_lock_write_callbacks()
@@ -440,7 +472,7 @@ void efuse_model::register_lock_write_callbacks()
         auto inner = memory.write_callbacks[reg_word];
         memory.register_write_callback(
             [this, word, tm_locked, inner](uint32_t value) {
-                if (is_write_locked(word) || (tm_locked && m_secure_tm_active)) {
+                if (is_shadow_write_locked(word) || (tm_locked && m_secure_tm_active)) {
                     raise_locked_field_access();
                     return true;
                 }
@@ -635,15 +667,19 @@ void efuse_model::sense_fuses_into_shadows()
     // The locks matter most: is_write_locked() reads m_locks_lo_val, so an image with
     // lock fuses burned -- as the RTL's default preload has -- would otherwise sense
     // into the shadow register and still leave the policy wide open.
-    m_locks_lo_val            = memory.memory_block[LOCKS_LO.offset];
-    m_locks_hi_val            = memory.memory_block[LOCKS_HI.offset];
-    m_locks_spare_val         = memory.memory_block[LOCKS_SPARE.offset];
+    // The policy lock bits load as 0 whatever the fuse holds; the array keeps them.
+    m_locks_lo_val    = memory.memory_block[LOCKS_LO.offset]    & ~sep_efuse::sense_zero_locks(0);
+    m_locks_hi_val    = memory.memory_block[LOCKS_HI.offset]    & ~sep_efuse::sense_zero_locks(1);
+    m_locks_spare_val = memory.memory_block[LOCKS_SPARE.offset] & ~sep_efuse::sense_zero_locks(2);
+    LOCKS_LO    = m_locks_lo_val;
+    LOCKS_HI    = m_locks_hi_val;
+    LOCKS_SPARE = m_locks_spare_val;
     m_lc_state_val            = memory.memory_block[LC_STATE.offset];
     m_sip_dis_lo_val          = memory.memory_block[SIP_DIS_LO.offset];
     m_sip_dis_hi_val          = memory.memory_block[SIP_DIS_HI.offset];
     m_sys_dis_lo_val          = memory.memory_block[SYS_DIS_LO.offset];
     m_sys_dis_hi_val          = memory.memory_block[SYS_DIS_HI.offset];
-    m_chiplet_pubk_revoke_val = memory.memory_block[CHIPLET_PUBK_REVOKE.offset];
+    m_pubk_revoke_val         = memory.memory_block[PUBK_REVOKE.offset];
     for (int i = 0; i < 8; i++) {
         m_bl1_version_val[i]  = memory.memory_block[BL1_VERSION[i].offset];
         m_bl2_version_val[i]  = memory.memory_block[BL2_VERSION[i].offset];
@@ -732,8 +768,8 @@ void efuse_model::load_fuses()
         set(CLASS_KEY[i],         vi(class_key_v, i));
     }
 
-    m_chiplet_pubk_revoke_val = chiplet_pubk_revoke.get_param_value();
-    set(CHIPLET_PUBK_REVOKE, m_chiplet_pubk_revoke_val);
+    m_pubk_revoke_val = pubk_revoke.get_param_value();
+    set(PUBK_REVOKE, m_pubk_revoke_val);
 
     auto bl1_v = bl1_version.get_param_value();
     auto bl2_v = bl2_version.get_param_value();
@@ -808,21 +844,21 @@ void efuse_model::end_of_elaboration()
 
 bool efuse_model::handle_write_LOCKS_LO(uint32_t value)
 {
-    m_locks_lo_val |= value;
+    m_locks_lo_val |= value & ~sep_efuse::tied_zero_locks(0);
     LOCKS_LO = m_locks_lo_val;
     return true;
 }
 
 bool efuse_model::handle_write_LOCKS_HI(uint32_t value)
 {
-    m_locks_hi_val |= value;
+    m_locks_hi_val |= value & ~sep_efuse::tied_zero_locks(1);
     LOCKS_HI = m_locks_hi_val;
     return true;
 }
 
 bool efuse_model::handle_write_LOCKS_SPARE(uint32_t value)
 {
-    m_locks_spare_val |= value;
+    m_locks_spare_val |= value & ~sep_efuse::tied_zero_locks(2);
     LOCKS_SPARE = m_locks_spare_val;
     return true;
 }
@@ -918,10 +954,10 @@ bool efuse_model::handle_write_SYS_DIS_HI(uint32_t value)
     return true;
 }
 
-bool efuse_model::handle_write_CHIPLET_PUBK_REVOKE(uint32_t value)
+bool efuse_model::handle_write_PUBK_REVOKE(uint32_t value)
 {
-    m_chiplet_pubk_revoke_val |= value;
-    CHIPLET_PUBK_REVOKE = m_chiplet_pubk_revoke_val;
+    m_pubk_revoke_val |= value;
+    PUBK_REVOKE = m_pubk_revoke_val;
     return true;
 }
 

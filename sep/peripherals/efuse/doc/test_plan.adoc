@@ -64,6 +64,8 @@ are the `test_*` methods.
 |27 |Consumer accessors |`prod_dbg_active` freeze; `security_disable` revision gate |Mixed
 |28 |Preload parser / lock banks |`$readmemh` images, `@origin`, `SEP_VP_INI_DIR`, LOCKS_HI / LOCKS_SPARE |Mixed
 |29 |Elaboration image |Image applied at elaboration overrides the per-field parameters (own run, `config/preload_image.ini`) |Positive
+|30 |Policy registers |`REQUIRED_SIGNERS` read/write; `REQUIRED_ALGS`, `SIGNATURE_REVOKE`, `VERIFIER_*` WOSET; `SPARE7_HI` RO |Positive
+|31 |Policy lock slots |Slots 8, 21, 22, 32, 41, 42: read locks tied to 0, write locks sense as 0 and block programs, shadow writes blocked except 21/22; slot 33 as control |Mixed
 |===
 
 `secure_tm` is a strap latched at reset and `fuse_preload_file` is

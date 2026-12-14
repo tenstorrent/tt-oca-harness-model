@@ -64,7 +64,7 @@ public:
     void test_woset_lc_state();
     void test_woset_sip_dis_hi();
     void test_woset_sys_dis_hi();
-    void test_woset_chiplet_pubk_revoke();
+    void test_woset_pubk_revoke();
     void test_woset_bl_version();
     void test_efuse_write_ctrl_go();
     void test_efuse_read_ctrl_go();
@@ -81,6 +81,8 @@ public:
     void test_consumer_accessors();
     void test_preload_parser_and_lock_banks();
     void test_image_overrides_params();
+    void test_policy_registers();
+    void test_policy_locks();
 
     /// The whole of the secure_tm run — see the comment on its definition.
     void test_secure_tm_mode();

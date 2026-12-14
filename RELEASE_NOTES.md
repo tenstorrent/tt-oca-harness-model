@@ -64,6 +64,12 @@ Platforms: `smc-vp`, `sep-vp`, `smu-vp`.
 - **Default eFuse image**: `default_efuse.preload` places its fields at the RTL word
   offsets, after `LOCKS_SPARE`. The SEP now boots `sep-vp` and `smu-vp` in TEST_DEV;
   before, `LC_STATE` read 0 and the lifecycle was invalid.
+- **SEP eFuse 1.0 map**: the shadow registers follow the 1.0 SEP fuse map, with
+  `SIGNATURE_REVOKE`, `SPARE7_HI`, `VERIFIER_REVOKE` and `VERIFIER_VERSION` added and
+  `SPARE8` removed. The six signing-policy fields apply the RTL's policy lock rules.
+  `CHIPLET_PUBK_REVOKE` is renamed `PUBK_REVOKE`, and its parameter
+  `chiplet_pubk_revoke` is now `pubk_revoke`; a configuration that still sets the old
+  name leaves the field at 0.
 - **Test knobs for boot scenarios**: test-only settings, off by default, that stand
   in for agents the platforms do not model. Each is documented with its component.
   - `dut.cluster.inject_manifest_offset` and `inject_park_with_manifest`: an OCCP

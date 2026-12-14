@@ -5,8 +5,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iomanip>
 #include <sstream>
+#include <utility>
 #include <unistd.h>   // getpid(), for per-process scratch file names
 
 // Fuse-array word indices for the registers the .preload images below populate.
@@ -213,20 +215,20 @@ void testbench::test_woset_sys_dis_hi()
         report_test_fail("SYS_DIS_HI OR", "expected 0x7 got 0x" + std::to_string(val));
 }
 
-void testbench::test_woset_chiplet_pubk_revoke()
+void testbench::test_woset_pubk_revoke()
 {
-    report_test_start("Test 13: WOSET — CHIPLET_PUBK_REVOKE");
+    report_test_start("Test 13: WOSET — PUBK_REVOKE");
 
     uint32_t val = 0;
-    const uint32_t loaded = m_dut->chiplet_pubk_revoke.get_param_value();
+    const uint32_t loaded = m_dut->pubk_revoke.get_param_value();
 
-    m_test->register_write_32(sep_efuse::CHIPLET_PUBK_REVOKE_OFFSET, 0x5);
+    m_test->register_write_32(sep_efuse::PUBK_REVOKE_OFFSET, 0x5);
     wait(1, SC_NS);
-    m_test->register_read_32(sep_efuse::CHIPLET_PUBK_REVOKE_OFFSET, val);
+    m_test->register_read_32(sep_efuse::PUBK_REVOKE_OFFSET, val);
     if (val == (loaded | 0x5u))
-        report_test_pass("CHIPLET_PUBK_REVOKE: runtime WOSET ORs with fuse value");
+        report_test_pass("PUBK_REVOKE: runtime WOSET ORs with fuse value");
     else
-        report_test_fail("CHIPLET_PUBK_REVOKE WOSET", "expected 0x" + std::to_string(loaded | 0x5u) +
+        report_test_fail("PUBK_REVOKE WOSET", "expected 0x" + std::to_string(loaded | 0x5u) +
             " got 0x" + std::to_string(val));
 }
 
@@ -1512,7 +1514,7 @@ void testbench::test_preload_parser_and_lock_banks()
     m_test->register_write_32(sep_efuse::SIP_DIS_HI_OFFSET, 0x1);
     m_test->register_write_32(sep_efuse::SYS_DIS_LO_OFFSET, 0x1);
     m_test->register_write_32(sep_efuse::SYS_DIS_HI_OFFSET, 0x1);
-    m_test->register_write_32(sep_efuse::CHIPLET_PUBK_REVOKE_OFFSET, 0x1);
+    m_test->register_write_32(sep_efuse::PUBK_REVOKE_OFFSET, 0x1);
     m_test->register_write_32(sep_efuse::BL2_VERSION_OFFSET, 0x1);
     wait(1, SC_NS);
 
@@ -1529,7 +1531,7 @@ void testbench::test_preload_parser_and_lock_banks()
     any_ok |= m_test->register_write_32(sep_efuse::SIP_DIS_HI_OFFSET, 0x2);
     any_ok |= m_test->register_write_32(sep_efuse::SYS_DIS_LO_OFFSET, 0x2);
     any_ok |= m_test->register_write_32(sep_efuse::SYS_DIS_HI_OFFSET, 0x2);
-    any_ok |= m_test->register_write_32(sep_efuse::CHIPLET_PUBK_REVOKE_OFFSET, 0x2);
+    any_ok |= m_test->register_write_32(sep_efuse::PUBK_REVOKE_OFFSET, 0x2);
     any_ok |= m_test->register_write_32(sep_efuse::BL2_VERSION_OFFSET, 0x2);
     wait(1, SC_NS);
     m_dut->set_shadow_change_callback(nullptr);
@@ -1550,7 +1552,7 @@ void testbench::test_preload_parser_and_lock_banks()
     stayed(sep_efuse::SIP_DIS_HI_OFFSET, 0x1u, "SIP_DIS_HI");
     stayed(sep_efuse::SYS_DIS_LO_OFFSET, 0x1u, "SYS_DIS_LO");
     stayed(sep_efuse::SYS_DIS_HI_OFFSET, 0x1u, "SYS_DIS_HI");
-    stayed(sep_efuse::CHIPLET_PUBK_REVOKE_OFFSET, 0x1u, "CHIPLET_PUBK_REVOKE");
+    stayed(sep_efuse::PUBK_REVOKE_OFFSET, 0x1u, "PUBK_REVOKE");
     stayed(sep_efuse::BL2_VERSION_OFFSET, 0x1u, "BL2_VERSION");
     if (!saw_cb)
         report_test_pass("shadow-change callback stays quiet on a refused write");
@@ -1597,9 +1599,10 @@ void testbench::test_preload_parser_and_lock_banks()
     else
         report_test_fail("LOCKS_HI read gate", "expected bus error and 0xBADCAB1E, got ok=" + std::to_string(rpt_ok) + " 0x" + hex32(val));
 
+    // SPARE0 is slot 33: LOCKS_SPARE bit 2 write-locks it, bit 3 read-locks it.
     program(spare_bit, true);
     m_test->register_read_32(sep_efuse::EFUSE_PROGRAM_INTERFACE_RD_DATA_OFFSET, rb);
-    m_test->register_write_32(sep_efuse::LOCKS_SPARE_OFFSET, 0x1u);
+    m_test->register_write_32(sep_efuse::LOCKS_SPARE_OFFSET, 0x4u);
     wait(1, SC_NS);
     m_test->register_read_32(sep_efuse::LOCKS_SPARE_OFFSET, val);
     m_test->register_write_32(sep_efuse::LOCKS_SPARE_OFFSET, 0x0u);
@@ -1610,7 +1613,7 @@ void testbench::test_preload_parser_and_lock_banks()
     m_test->register_read_32(sep_efuse::EFUSE_PROGRAM_CTRL_OFFSET, val);
     uint32_t spare_word = 0;
     otp_read(spare_bit, spare_word);
-    if (spare_locks == 0x1u && (val & (1u << 25)) && (val & (1u << 26))
+    if (spare_locks == 0x4u && (val & (1u << 25)) && (val & (1u << 26))
         && rb == 0x1u && spare_word == 0x1u)
         report_test_pass("LOCKS_SPARE is WOSET and its write-lock burns nothing");
     else
@@ -1618,7 +1621,7 @@ void testbench::test_preload_parser_and_lock_banks()
                          "locks 0x" + hex32(spare_locks) + " ctrl 0x" + hex32(val)
                          + " word 0x" + hex32(spare_word));
 
-    m_test->register_write_32(sep_efuse::LOCKS_SPARE_OFFSET, 0x2u);
+    m_test->register_write_32(sep_efuse::LOCKS_SPARE_OFFSET, 0x8u);
     wait(1, SC_NS);
     const bool spare0_ok = m_test->register_read_32(sep_efuse::SPARE0_OFFSET, val);
     uint32_t spare1 = 0;
@@ -1707,13 +1710,284 @@ void testbench::test_preload_parser_and_lock_banks()
     // sec_disable_rev_enable and prod_dbg_active are restored by dut_state_guard.
 }
 
+// Lock bits of the signing-policy slots, written out from sep_efuse_map.rdl rather
+// than taken from the model's masks, so a wrong mask in the model shows up here.
+namespace {
+// Slot 8 (PUBK_REVOKE): LOCKS bits 16 (write) and 17 (read).
+constexpr uint32_t LO_POLICY_WRITE    = 1u << 16;
+constexpr uint32_t LO_POLICY_READ     = 1u << 17;
+// Slots 21, 22 (REQUIRED_SIGNERS, REQUIRED_ALGS): LOCKS bits 42-45.
+constexpr uint32_t HI_SIGNERS_WRITE   = 1u << 10;
+constexpr uint32_t HI_ALGS_WRITE      = 1u << 12;
+constexpr uint32_t HI_POLICY_WRITE    = HI_SIGNERS_WRITE | HI_ALGS_WRITE;
+constexpr uint32_t HI_POLICY_READ     = (1u << 11) | (1u << 13);
+// Slots 32, 41, 42 (SIGNATURE_REVOKE, VERIFIER_REVOKE, VERIFIER_VERSION).
+constexpr uint32_t SPARE_POLICY_WRITE = (1u << 0) | (1u << 18) | (1u << 20);
+constexpr uint32_t SPARE_POLICY_READ  = (1u << 1) | (1u << 19) | (1u << 21);
+
+/// Write a `$readmemh` image holding the given {word, value} pairs; every other
+/// word is erased.
+void write_hex_image(const scratch_file &f,
+                     std::initializer_list<std::pair<unsigned int, uint32_t>> words)
+{
+    std::ofstream out = f.open();
+    out << "@0\n00000000\n";
+    for (const auto &w : words)
+        out << "@" << std::hex << w.first << "\n" << std::setw(8) << std::setfill('0')
+            << w.second << std::dec << "\n";
+}
+}  // namespace
+
+void testbench::test_policy_registers()
+{
+    report_test_start("Test 30: signing-policy registers — access types");
+
+    const scratch_file erased("policy_regs");
+    write_hex_image(erased, {});
+    if (!m_dut->preload_fuses_from_file(erased.path())) {
+        report_test_fail("policy register setup", "erased image was rejected");
+        return;
+    }
+
+    auto write_twice = [&](unsigned int off, uint32_t a, uint32_t b, uint32_t expect,
+                           const std::string &what) {
+        const bool ok_a = m_test->register_write_32(off, a);
+        const bool ok_b = m_test->register_write_32(off, b);
+        wait(1, SC_NS);
+        uint32_t got = 0;
+        const bool ok_r = m_test->register_read_32(off, got);
+        if (ok_a && ok_b && ok_r && got == expect)
+            report_test_pass(what);
+        else
+            report_test_fail(what, "expected 0x" + hex32(expect) + " got 0x" + hex32(got)
+                             + " ok=" + std::to_string(ok_a && ok_b && ok_r));
+    };
+
+    // REQUIRED_SIGNERS is plain read/write; the rest are WOSET.
+    write_twice(sep_efuse::REQUIRED_SIGNERS_OFFSET, 0x5u, 0x2u, 0x2u,
+                "REQUIRED_SIGNERS[31:0] is read/write");
+    write_twice(sep_efuse::REQUIRED_SIGNERS_OFFSET + 4u, 0x500u, 0x200u, 0x200u,
+                "REQUIRED_SIGNERS[63:32] is read/write");
+    write_twice(sep_efuse::REQUIRED_ALGS_OFFSET, 0x1u, 0x2u, 0x3u,
+                "REQUIRED_ALGS[31:0] is WOSET");
+    write_twice(sep_efuse::REQUIRED_ALGS_OFFSET + 4u, 0x10u, 0x20u, 0x30u,
+                "REQUIRED_ALGS[63:32] is WOSET");
+    write_twice(sep_efuse::SIGNATURE_REVOKE_OFFSET + 4u, 0x1u, 0x2u, 0x3u,
+                "SIGNATURE_REVOKE[63:32] is WOSET");
+    write_twice(sep_efuse::VERIFIER_REVOKE_OFFSET + 12u, 0x4u, 0x8u, 0xCu,
+                "VERIFIER_REVOKE[127:96] is WOSET");
+    write_twice(sep_efuse::VERIFIER_VERSION_OFFSET + 4u, 0x40u, 0x80u, 0xC0u,
+                "VERIFIER_VERSION[63:32] is WOSET");
+
+    // SPARE7_HI is read-only, like the other spares.
+    uint32_t before = 0, after = 0;
+    m_test->register_read_32(sep_efuse::SPARE7_HI_OFFSET, before);
+    m_test->register_write_32(sep_efuse::SPARE7_HI_OFFSET, 0xFFFFFFFFu);
+    wait(1, SC_NS);
+    m_test->register_read_32(sep_efuse::SPARE7_HI_OFFSET, after);
+    if (after == before)
+        report_test_pass("SPARE7_HI is read-only");
+    else
+        report_test_fail("SPARE7_HI", "write changed it to 0x" + hex32(after));
+}
+
+void testbench::test_policy_locks()
+{
+    report_test_start("Test 31: signing-policy lock slots");
+
+    const uint32_t enable_prog = (1u << 27) | (1u << 16);
+    const uint32_t enable_read = (1u << 28);
+    // Returns whether the program was refused (done with an error).
+    auto program_refused = [&](uint32_t bit) {
+        m_test->register_write_32(sep_efuse::EFUSE_INTERFACE_CTRL_STATUS_OFFSET,
+                                  (1u << 8) | (1u << 9) | (1u << 10));
+        wait(1, SC_NS);
+        m_test->register_write_32(sep_efuse::EFUSE_PROGRAM_CTRL_OFFSET,
+                                  enable_prog | (1u << 17) | bit);
+        wait(1, SC_NS);
+        uint32_t ctrl = 0;
+        m_test->register_read_32(sep_efuse::EFUSE_PROGRAM_CTRL_OFFSET, ctrl);
+        return (ctrl & (1u << 25)) && (ctrl & (1u << 26));
+    };
+    auto otp_word = [&](uint32_t bit) {
+        m_test->register_write_32(sep_efuse::EFUSE_READ_CTRL_OFFSET,
+                                  enable_read | (1u << 16) | bit);
+        wait(1, SC_NS);
+        uint32_t data = 0;
+        m_test->register_read_32(sep_efuse::EFUSE_READ_INTERFACE_RD_DATA_OFFSET, data);
+        return data;
+    };
+    auto read = [&](unsigned int off, uint32_t &val) {
+        return m_test->register_read_32(off, val);
+    };
+    auto bit_of = [](unsigned int off) { return word_of(off) * 32u; };
+
+    // Every lock fuse burned, and a recognisable REQUIRED_SIGNERS.
+    const scratch_file all_locks("policy_locks");
+    write_hex_image(all_locks, {{0u, 0xFFFFFFFFu}, {1u, 0xFFFFFFFFu}, {2u, 0xFFFFFFFFu},
+                                {word_of(sep_efuse::REQUIRED_SIGNERS_OFFSET), 0x11u}});
+    if (!m_dut->preload_fuses_from_file(all_locks.path())) {
+        report_test_fail("policy lock setup", "image was rejected");
+        return;
+    }
+
+    // Sense: policy read and write locks load as 0, every other lock as fused.
+    uint32_t lo = 0, hi = 0, spare = 0;
+    read(sep_efuse::LOCKS_LO_OFFSET, lo);
+    read(sep_efuse::LOCKS_HI_OFFSET, hi);
+    read(sep_efuse::LOCKS_SPARE_OFFSET, spare);
+    const uint32_t lo_sensed    = ~(LO_POLICY_WRITE | LO_POLICY_READ);
+    const uint32_t hi_sensed    = ~(HI_POLICY_WRITE | HI_POLICY_READ);
+    const uint32_t spare_sensed = ~(SPARE_POLICY_WRITE | SPARE_POLICY_READ);
+    if (lo == lo_sensed && hi == hi_sensed && spare == spare_sensed)
+        report_test_pass("sense loads policy lock bits as 0 and the rest as fused");
+    else
+        report_test_fail("policy lock sense", "LOCKS_LO 0x" + hex32(lo) + " LOCKS_HI 0x"
+                         + hex32(hi) + " LOCKS_SPARE 0x" + hex32(spare));
+
+    if (otp_word(0u) == 0xFFFFFFFFu && otp_word(64u) == 0xFFFFFFFFu)
+        report_test_pass("the lock fuses themselves stay burned in the array");
+    else
+        report_test_fail("lock fuses", "OTP read of the lock words lost bits");
+
+    // Read locks are tied to 0: setting them has no effect, and the fields stay readable.
+    m_test->register_write_32(sep_efuse::LOCKS_LO_OFFSET, LO_POLICY_READ);
+    m_test->register_write_32(sep_efuse::LOCKS_HI_OFFSET, HI_POLICY_READ);
+    m_test->register_write_32(sep_efuse::LOCKS_SPARE_OFFSET, SPARE_POLICY_READ);
+    wait(1, SC_NS);
+    read(sep_efuse::LOCKS_LO_OFFSET, lo);
+    read(sep_efuse::LOCKS_HI_OFFSET, hi);
+    read(sep_efuse::LOCKS_SPARE_OFFSET, spare);
+    if ((lo & LO_POLICY_READ) == 0u && (hi & HI_POLICY_READ) == 0u
+        && (spare & SPARE_POLICY_READ) == 0u)
+        report_test_pass("policy read-lock bits stay 0 after a write of 1");
+    else
+        report_test_fail("tied-zero read locks", "LOCKS_LO 0x" + hex32(lo) + " LOCKS_HI 0x"
+                         + hex32(hi) + " LOCKS_SPARE 0x" + hex32(spare));
+
+    // Write locks clear after sense: programs of the policy fields go through.
+    const unsigned int policy_offsets[] = {
+        sep_efuse::PUBK_REVOKE_OFFSET,      sep_efuse::REQUIRED_SIGNERS_OFFSET,
+        sep_efuse::REQUIRED_ALGS_OFFSET,    sep_efuse::SIGNATURE_REVOKE_OFFSET,
+        sep_efuse::VERIFIER_REVOKE_OFFSET,  sep_efuse::VERIFIER_VERSION_OFFSET};
+    bool any_refused = false;
+    for (unsigned int off : policy_offsets)
+        any_refused |= program_refused(bit_of(off));
+    if (!any_refused)
+        report_test_pass("unlocked policy fields program after sense");
+    else
+        report_test_fail("policy program before lock", "a program was refused");
+
+    // Firmware sets the policy write locks; they are sticky like every lock bit.
+    m_test->register_write_32(sep_efuse::LOCKS_LO_OFFSET, LO_POLICY_WRITE);
+    m_test->register_write_32(sep_efuse::LOCKS_HI_OFFSET, HI_POLICY_WRITE);
+    m_test->register_write_32(sep_efuse::LOCKS_SPARE_OFFSET, SPARE_POLICY_WRITE);
+    m_test->register_write_32(sep_efuse::LOCKS_LO_OFFSET, 0u);
+    m_test->register_write_32(sep_efuse::LOCKS_HI_OFFSET, 0u);
+    m_test->register_write_32(sep_efuse::LOCKS_SPARE_OFFSET, 0u);
+    wait(1, SC_NS);
+    read(sep_efuse::LOCKS_LO_OFFSET, lo);
+    read(sep_efuse::LOCKS_HI_OFFSET, hi);
+    read(sep_efuse::LOCKS_SPARE_OFFSET, spare);
+    if (lo == (lo_sensed | LO_POLICY_WRITE) && hi == (hi_sensed | HI_POLICY_WRITE)
+        && spare == (spare_sensed | SPARE_POLICY_WRITE))
+        report_test_pass("firmware sets the policy write locks and they stick");
+    else
+        report_test_fail("policy write-lock set", "LOCKS_LO 0x" + hex32(lo) + " LOCKS_HI 0x"
+                         + hex32(hi) + " LOCKS_SPARE 0x" + hex32(spare));
+
+    // A set policy write lock blocks programs of its field, and nothing is burned.
+    bool all_refused = true;
+    bool burned = false;
+    for (unsigned int off : policy_offsets) {
+        const uint32_t before = otp_word(bit_of(off));
+        all_refused &= program_refused(bit_of(off) + 1u);
+        burned |= otp_word(bit_of(off)) != before;
+    }
+    if (all_refused && !burned)
+        report_test_pass("set policy write locks refuse programs of all six fields");
+    else
+        report_test_fail("policy program gate", "refused=" + std::to_string(all_refused)
+                         + " burned=" + std::to_string(burned));
+
+    // Shadow writes: REQUIRED_SIGNERS and REQUIRED_ALGS stay writable ...
+    (void)take_locked_field_pulses();
+    uint32_t val = 0;
+    const bool signers_ok = m_test->register_write_32(sep_efuse::REQUIRED_SIGNERS_OFFSET, 0x22u);
+    const bool algs_ok    = m_test->register_write_32(sep_efuse::REQUIRED_ALGS_OFFSET + 4u, 0x4u);
+    wait(1, SC_NS);
+    uint32_t signers = 0, algs_hi = 0;
+    read(sep_efuse::REQUIRED_SIGNERS_OFFSET, signers);
+    read(sep_efuse::REQUIRED_ALGS_OFFSET + 4u, algs_hi);
+    if (signers_ok && algs_ok && signers == 0x22u && (algs_hi & 0x4u)
+        && take_locked_field_pulses() == 0u)
+        report_test_pass("REQUIRED_SIGNERS and REQUIRED_ALGS shadows stay writable while write-locked");
+    else
+        report_test_fail("shadow-write exemption", "signers ok=" + std::to_string(signers_ok)
+                         + " 0x" + hex32(signers) + " algs ok=" + std::to_string(algs_ok)
+                         + " 0x" + hex32(algs_hi));
+
+    // ... the other four refuse them.
+    const unsigned int blocked_offsets[] = {
+        sep_efuse::PUBK_REVOKE_OFFSET, sep_efuse::SIGNATURE_REVOKE_OFFSET + 4u,
+        sep_efuse::VERIFIER_REVOKE_OFFSET + 12u, sep_efuse::VERIFIER_VERSION_OFFSET + 4u};
+    bool any_ok = false;
+    bool changed = false;
+    for (unsigned int off : blocked_offsets) {
+        uint32_t before = 0;
+        read(off, before);
+        any_ok |= m_test->register_write_32(off, 0x80000000u);
+        wait(1, SC_NS);
+        read(off, val);
+        changed |= val != before;
+    }
+    if (!any_ok && !changed && take_locked_field_pulses() >= 1u)
+        report_test_pass("write-locked PUBK_REVOKE, SIGNATURE_REVOKE and VERIFIER_* refuse shadow writes");
+    else
+        report_test_fail("policy shadow-write gate", "ok=" + std::to_string(any_ok)
+                         + " changed=" + std::to_string(changed));
+
+    // Policy fields stay readable whatever was written to their read locks.
+    bool all_readable = true;
+    for (unsigned int off : policy_offsets)
+        all_readable &= read(off, val) && val != efuse_model::DENY_WORD;
+    if (all_readable)
+        report_test_pass("policy fields are never read-locked");
+    else
+        report_test_fail("policy read", "a policy field read was refused");
+
+    // Control: a non-policy slot keeps its fused locks. SPARE0 is slot 33.
+    const bool spare_rd_ok = read(sep_efuse::SPARE0_OFFSET, val);
+    const bool spare_refused = program_refused(bit_of(sep_efuse::SPARE0_OFFSET));
+    if (!spare_rd_ok && val == efuse_model::DENY_WORD && spare_refused
+        && (spare & (1u << 2)) && (spare & (1u << 3)))
+        report_test_pass("non-policy slot keeps its fused read and write locks");
+    else
+        report_test_fail("non-policy control", "read ok=" + std::to_string(spare_rd_ok)
+                         + " 0x" + hex32(val) + " program refused=" + std::to_string(spare_refused));
+
+    // The next sense clears what firmware set and loads the same fused locks again.
+    if (!m_dut->preload_fuses_from_file(all_locks.path())) {
+        report_test_fail("policy lock re-sense", "image was rejected");
+        return;
+    }
+    read(sep_efuse::LOCKS_LO_OFFSET, lo);
+    read(sep_efuse::LOCKS_HI_OFFSET, hi);
+    read(sep_efuse::LOCKS_SPARE_OFFSET, spare);
+    if (lo == lo_sensed && hi == hi_sensed && spare == spare_sensed)
+        report_test_pass("a fresh sense clears the policy write locks firmware set");
+    else
+        report_test_fail("policy lock re-sense", "LOCKS_LO 0x" + hex32(lo) + " LOCKS_HI 0x"
+                         + hex32(hi) + " LOCKS_SPARE 0x" + hex32(spare));
+}
+
 void testbench::run_coverage_tests()
 {
     test_woset_locks_hi();
     test_woset_lc_state();
     test_woset_sip_dis_hi();
     test_woset_sys_dis_hi();
-    test_woset_chiplet_pubk_revoke();
+    test_woset_pubk_revoke();
     test_woset_bl_version();
     test_efuse_write_ctrl_go();
     test_efuse_read_ctrl_go();
@@ -1732,4 +2006,7 @@ void testbench::run_coverage_tests()
     test_transient_rma();
     test_consumer_accessors();
     test_preload_parser_and_lock_banks();
+    // Both load their own images, so the locks earlier tests left set do not apply.
+    test_policy_registers();
+    test_policy_locks();
 }
