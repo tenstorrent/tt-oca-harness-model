@@ -14,7 +14,9 @@
  *   beat that would leave it is not issued and raises DST_ADDR_ERROR;
  * - an ICCM fill inside an ICCM window completes;
  * - the source is still validated though it is never read;
- * - STATUS.done from a previous transfer clears on start.
+ * - STATUS.done from a previous transfer clears on start;
+ * - a copy or SHA-256 start with no bytes left is refused with SIZE_ERROR, reads
+ *   and writes nothing, and keeps the digest.
  */
 
 #include "testbench.h"
@@ -25,6 +27,7 @@ namespace {
 constexpr uint32_t kGo = 1U << 31;
 constexpr uint32_t kInitialTransfer = 1U << 8;
 constexpr uint32_t kHandshake = 1U << 4;
+constexpr uint32_t kOpcodeCopy = 0x0;
 constexpr uint32_t kOpcodeZero = 0x4;
 constexpr uint32_t kOpcodeSha256 = 0x1;
 
@@ -39,6 +42,7 @@ constexpr uint32_t kErrOpcode = 1U << 2;
 constexpr uint32_t kErrSize = 1U << 3;
 constexpr uint32_t kErrAsid = 1U << 7;
 
+constexpr uint32_t kSramSrc = 0x10000000;
 constexpr uint32_t kSramDst = 0x20004000;
 constexpr uint32_t kIccmBase = 0xC0000000;
 constexpr uint32_t kIccmLimit = 0xC003FFFF;
@@ -122,6 +126,7 @@ void testbench::run_func013_tests() {
   test_func013_zero_fill_iccm_window();
   test_func013_zero_fill_source_still_validated();
   test_func013_zero_fill_done_clears_on_start();
+  test_func013_no_bytes_left_copy_and_sha256();
 }
 
 void testbench::test_func013_zero_fill_writes_zero_without_reading() {
@@ -472,5 +477,77 @@ void testbench::test_func013_zero_fill_done_clears_on_start() {
 
   if (passed)
     msg << "DONE cleared on start and set again on completion";
+  report_test_result(test_name, passed, msg.str());
+}
+
+void testbench::test_func013_no_bytes_left_copy_and_sha256() {
+  const char *test_name =
+      "FUNC-013 TC009: copy and SHA-256 starts with no bytes left raise SIZE_ERROR";
+  REG_INFO(1, logger) << "Running: " << test_name << std::endl;
+  bool passed = true;
+  std::stringstream msg;
+  secure_dma_test *t = m_test.get();
+
+  struct op_case {
+    const char *name;
+    uint32_t opcode;
+  };
+  const op_case cases[] = {{"copy", kOpcodeCopy}, {"SHA-256", kOpcodeSha256}};
+
+  for (const op_case &oc : cases) {
+    t->apply_reset(sc_time(100, SC_NS));
+    wait(20, SC_NS);
+    for (uint32_t i = 0; i < 64; ++i)
+      t->write_ot_memory_r_byte(kSramSrc + i, static_cast<uint8_t>(i));
+
+    fill_cfg c;
+    c.src_lo = kSramSrc;
+    program_fill(t, c);
+    t->register_write_32(secure_dma_basetest::CONTROL_OFFSET, kGo | kInitialTransfer | oc.opcode);
+    uint32_t status = wait_done_or_error(t);
+    if ((status & kStatusDone) == 0 || (status & kStatusError) != 0) {
+      passed = false;
+      msg << oc.name << ": precondition: first transfer did not complete; ";
+    }
+    uint32_t digest_before[16] = {};
+    for (unsigned i = 0; i < 16; ++i)
+      t->register_read_32(secure_dma_basetest::SHA2_DIGEST_OFFSET + 4 * i, digest_before[i]);
+    const uint32_t valid_before = status & kStatusDigestValid;
+
+    fill_dst(t, kSramDst, 64, kSentinel);
+    const unsigned reads_before = t->m_ot_reads;
+    const unsigned writes_before = t->m_ot_writes;
+    t->register_write_32(secure_dma_basetest::CONTROL_OFFSET, kGo | oc.opcode);
+    status = wait_done_or_error(t);
+    const uint32_t ec = read_error_code(t);
+
+    if ((status & kStatusError) == 0 || (status & kStatusDone) != 0 || ec != kErrSize) {
+      passed = false;
+      msg << oc.name << ": STATUS=0x" << std::hex << status << " ERROR_CODE=0x" << ec << std::dec
+          << "; ";
+    }
+    if (t->m_ot_reads != reads_before || t->m_ot_writes != writes_before ||
+        first_mismatch(t, kSramDst, 64, kSentinel) != kSramDst + 64) {
+      passed = false;
+      msg << oc.name << ": " << (t->m_ot_reads - reads_before) << " reads and "
+          << (t->m_ot_writes - writes_before) << " writes issued; ";
+    }
+    if ((status & kStatusDigestValid) != valid_before) {
+      passed = false;
+      msg << oc.name << ": SHA2_DIGEST_VALID changed; ";
+    }
+    for (unsigned i = 0; i < 16; ++i) {
+      uint32_t word = 0;
+      t->register_read_32(secure_dma_basetest::SHA2_DIGEST_OFFSET + 4 * i, word);
+      if (word != digest_before[i]) {
+        passed = false;
+        msg << oc.name << ": SHA2_DIGEST_" << i << " changed; ";
+        break;
+      }
+    }
+  }
+
+  if (passed)
+    msg << "Copy and SHA-256 refused with SIZE_ERROR alone, no beat, digest kept";
   report_test_result(test_name, passed, msg.str());
 }

@@ -521,10 +521,12 @@ uint32_t secure_dma_model::setup_beat() {
   if (is_soc_asid(dst_asid) && src_asid == ASID_OT &&
       (src_lo > limit || src_lo < base || static_cast<uint64_t>(src_lo) + chunk > limit))
     errors |= ERR_SRC_ADDR;
+  // A start with no bytes left fails without a read or a write, whatever the
+  // opcode; within a transfer a beat is set up only with bytes left.
+  if (m_transfer_byte >= total)
+    errors |= ERR_SIZE;
   if (zero_fill) {
-    // No byte past TOTAL_DATA_SIZE, and every beat inside the enabled range.
-    if (m_transfer_byte >= total)
-      errors |= ERR_SIZE;
+    // Every beat inside the enabled range.
     const uint64_t beat_end = m_dst_addr_q - 1 + std::min(remaining, width);
     if (m_dst_addr_q < base || beat_end > limit)
       errors |= ERR_DST_ADDR;

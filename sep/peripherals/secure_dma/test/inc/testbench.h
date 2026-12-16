@@ -789,6 +789,7 @@ public:
   void test_func013_zero_fill_iccm_window();
   void test_func013_zero_fill_source_still_validated();
   void test_func013_zero_fill_done_clears_on_start();
+  void test_func013_no_bytes_left_copy_and_sha256();
 
   // =========================================================================
   // FUNC-014: Control state machine and bus beats
