@@ -37,8 +37,22 @@ sep_scratch_warm_ip::sep_scratch_warm_ip(sc_module_name n)
     dont_initialize();
 
     for (unsigned i = 0; i < SCRATCH.size(); ++i) {
+        memory.register_read_callback(
+            [this, i](DT& value) -> bool {
+                if (!rst_ni.read()) {
+                    value = 0;
+                    memory.access_error = true;
+                    return true;
+                }
+                return SCRATCH[i].handle_read(value, SCRATCH[i].read_bit_mask);
+            },
+            SCRATCH[i].offset);
         memory.register_write_callback_with_be(
             [this, i](DT value, uint8_t be) -> bool {
+                if (!rst_ni.read()) {
+                    memory.access_error = true;
+                    return false;
+                }
                 const DT merged = merge_be(static_cast<uint64_t>(SCRATCH[i]),
                                            static_cast<uint64_t>(value), be);
                 return SCRATCH[i].handle_write(merged, SCRATCH[i].write_bit_mask);

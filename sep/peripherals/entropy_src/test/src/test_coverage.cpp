@@ -696,5 +696,98 @@ bool testbench::tc_cov_export_repetition_fail()
     COV_CHECK(saw_fail,
         "TC-COV-011: never observed export repetition fail in 80 draws "
         "(REPETITION_LIMIT=1)");
+
+    // ---- #4241: CTRL.BYPASS_ENTROPY_COMPRESSOR holds 32-bit health test off ----
+    // With REPETITION_LIMIT=1 and BYPASS_ENTROPY_COMPRESSOR=1, 20 draws must all
+    // succeed with fips_compliant=false, no new REPCNT_TOTAL_FAILS, and no
+    // HEALTH_TEST_FAILED interrupt.
+    {
+        uint32_t fails_before = 0u;
+        test->register_write_32(entropy_src_basetest::INTR_STATUS_OFFSET, 0x1u);
+        test->register_read_32(entropy_src_basetest::REPCNT_TOTAL_FAILS_OFFSET, fails_before);
+        test->register_write_32(entropy_src_basetest::CTRL_OFFSET, (1u << 8)); // BYPASS_ENTROPY_COMPRESSOR=1
+        test->register_write_32(entropy_src_basetest::FIFO_CTRL_OFFSET, 0x1u);
+        for (int i = 0; i < 20; ++i) {
+            COV_CHECK(wait_fifo_level_ge(test, 12u, 800),
+                "TC-4241: FIFO did not reach 12 words in compressor bypass");
+            uint8_t seed[48] = {};
+            bool fips = true;
+            const bool accepted = dut->entropy_export->get_seed_384(seed, fips);
+            COV_CHECK(accepted, "TC-4241: get_seed_384 rejected while compressor bypassed");
+            COV_CHECK(!fips, "TC-4241: fips_compliant true while compressor bypassed");
+        }
+        uint32_t fails_now = 0u, intr_now = 0u;
+        test->register_read_32(entropy_src_basetest::REPCNT_TOTAL_FAILS_OFFSET, fails_now);
+        test->register_read_32(entropy_src_basetest::INTR_STATUS_OFFSET, intr_now);
+        COV_CHECK(fails_now == fails_before,
+            "TC-4241: REPCNT_TOTAL_FAILS incremented during compressor bypass");
+        COV_CHECK((intr_now & 0x1u) == 0u,
+            "TC-4241: HEALTH_TEST_FAILED asserted during compressor bypass");
+        // Restore CTRL (clear bypass, toggle SHA256_WHITENING_ENABLE 1->0->1).
+        test->register_write_32(entropy_src_basetest::CTRL_OFFSET, (1u << 28));
+        test->register_write_32(entropy_src_basetest::CTRL_OFFSET, 0u);
+        test->register_write_32(entropy_src_basetest::CTRL_OFFSET, (1u << 28));
+        COV_CHECK(wait_fifo_level_ge(test, 4u, 800),
+            "TC-4241: FIFO stalled after SHA256_WHITENING_ENABLE toggle");
+    }
+
+    // ---- #4355: fifo_access_en_i gates FIFO_RDATA / BIW_OBS_RDATA / NOISE_OBS_RDATA ----
+    {
+        apply_hw_reset();
+        test->register_write_32(entropy_src_basetest::FIFO_CTRL_OFFSET, 0x1u);
+        COV_CHECK(wait_fifo_level_ge(test, 4u, 800),
+            "TC-4355: FIFO did not fill while fifo_access_en=1");
+
+        // Close the gate: freeze capture and refuse software reads.
+        dut->set_fifo_access_en(false);
+        COV_CHECK(!dut->get_fifo_access_en(), "TC-4355: getter did not reflect false");
+        test->register_write_32(entropy_src_basetest::INTR_STATUS_OFFSET, 0x11111111u);
+
+        uint32_t status_before = 0u;
+        test->register_read_32(entropy_src_basetest::FIFO_STATUS_OFFSET, status_before);
+
+        // Software reads of all 3 data registers must return 0 without popping or underflow.
+        uint32_t r_fifo = 0xDEADBEEFu, r_biw = 0xDEADBEEFu, r_noise = 0xDEADBEEFu;
+        test->register_read_32(entropy_src_basetest::FIFO_RDATA_OFFSET, r_fifo);
+        test->register_read_32(0x16Cu, r_biw);   // BIW_OBS_RDATA
+        test->register_read_32(0x178u, r_noise); // NOISE_OBS_RDATA
+        COV_CHECK(r_fifo == 0u,  "TC-4355: FIFO_RDATA non-zero while gated");
+        COV_CHECK(r_biw == 0u,   "TC-4355: BIW_OBS_RDATA non-zero while gated");
+        COV_CHECK(r_noise == 0u, "TC-4355: NOISE_OBS_RDATA non-zero while gated");
+
+        // Wait several cycles: capture must remain blocked and pointers/level unchanged.
+        wait(sc_core::sc_time(50.0, sc_core::SC_US));
+        uint32_t status_during = 0u, intr_during = 0u;
+        test->register_read_32(entropy_src_basetest::FIFO_STATUS_OFFSET, status_during);
+        test->register_read_32(entropy_src_basetest::INTR_STATUS_OFFSET, intr_during);
+        COV_CHECK(status_during == status_before,
+            "TC-4355: FIFO_STATUS changed while fifo_access_en=0");
+        COV_CHECK((intr_during & ((1u << 8u) | (1u << 12u))) == 0u,
+            "TC-4355: overflow/underflow raised while fifo_access_en=0");
+
+        // Seed stream (entropy_export / CSRNG) must remain ungated and not disturb m_fifo.
+        uint8_t seed[48] = {};
+        bool fips = false;
+        COV_CHECK(dut->entropy_export->get_seed_384(seed, fips),
+            "TC-4355: get_seed_384 blocked while fifo_access_en=0");
+        uint32_t status_after_stream = 0u;
+        test->register_read_32(entropy_src_basetest::FIFO_STATUS_OFFSET, status_after_stream);
+        COV_CHECK(status_after_stream == status_before,
+            "TC-4355: get_seed_384 disturbed m_fifo while fifo_access_en=0");
+
+        // Re-open the gate: held words pop normally and observe reads execute open path.
+        dut->set_fifo_access_en(true);
+        COV_CHECK(dut->get_fifo_access_en(), "TC-4355: getter did not reflect true");
+        test->register_read_32(0x16Cu, r_biw);
+        test->register_read_32(0x178u, r_noise);
+        uint32_t popped = 0u, status_after_pop = 0u;
+        test->register_read_32(entropy_src_basetest::FIFO_RDATA_OFFSET, popped);
+        test->register_read_32(entropy_src_basetest::FIFO_STATUS_OFFSET, status_after_pop);
+        const uint32_t rptr_before = (status_before >> 16) & 0x1Fu;
+        const uint32_t rptr_after  = (status_after_pop >> 16) & 0x1Fu;
+        COV_CHECK(rptr_after == ((rptr_before + 1u) & 0x1Fu),
+            "TC-4355: FIFO_RDATA did not pop after reopening fifo_access_en");
+    }
+
     return ok;
 }

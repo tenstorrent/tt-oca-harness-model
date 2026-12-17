@@ -184,6 +184,8 @@ void i2c_controller::reset_proc()
 
     fmt_.clear();
     rx_.clear();
+    rx_held_.clear();
+    rx_held_stop_ = false;
     tx_.clear();
     acq_.clear();
 
@@ -238,9 +240,27 @@ uint8_t i2c_controller::pop_rx()
     if (!rx_.empty()) {
         v = rx_.front();
         rx_.pop_front();
+        flush_rx_held();
     }
     schedule_recompute();
     return v;
+}
+
+void i2c_controller::flush_rx_held()
+{
+    while (!rx_held_.empty() && rx_.size() < cfg_.rx_fifo_depth) {
+        rx_.push_back(rx_held_.front());
+        rx_held_.pop_front();
+    }
+    if (rx_held_.empty()) {
+        if (rx_held_stop_) {
+            rx_held_stop_ = false;
+            if (!halted_)
+                intr_latched_ |= (1u << i2c_intr::CMD_COMPLETE);
+        }
+        if ((ctrl_.read() & (1u << i2c_ctrl::ENABLEHOST)) && !halted_ && !fmt_.empty())
+            schedule_xfer();
+    }
 }
 
 uint32_t i2c_controller::pop_acq()
@@ -257,7 +277,10 @@ uint32_t i2c_controller::pop_acq()
 
 void i2c_controller::apply_fifo_ctrl(uint32_t d)
 {
-    if (regmodel::bit(d, i2c_fifo_ctrl::RXRST))  rx_.clear();
+    if (regmodel::bit(d, i2c_fifo_ctrl::RXRST)) {
+        rx_.clear();
+        flush_rx_held();
+    }
     if (regmodel::bit(d, i2c_fifo_ctrl::FMTRST)) fmt_.clear();
     if (regmodel::bit(d, i2c_fifo_ctrl::ACQRST)) acq_.clear();
     if (regmodel::bit(d, i2c_fifo_ctrl::TXRST))  tx_.clear();
@@ -293,7 +316,7 @@ void i2c_controller::bump_target_nack()
 void i2c_controller::drain_fmt()
 {
     if (!(ctrl_.read() & (1u << i2c_ctrl::ENABLEHOST))) return;
-    if (halted_) return;
+    if (halted_ || !rx_held_.empty()) return;
 
     bool     seg_open  = false;
     bool     seg_nakok = false;
@@ -302,7 +325,7 @@ void i2c_controller::drain_fmt()
     unsigned seg_rlen  = 0;
     std::vector<uint8_t> seg_wdata;
 
-    auto execute = [&]() {
+    auto execute = [&](bool with_stop) {
         i2c_xfer x;
         x.addr       = seg_addr;
         x.dir        = seg_dir;
@@ -319,11 +342,21 @@ void i2c_controller::drain_fmt()
             return;
         }
         if (seg_dir == i2c_dir::Read) {
+            const bool drop_en =
+                regmodel::bit(ctrl_.read(), i2c_ctrl::RX_FULL_DROP_EN);
             for (uint8_t b : x.read_data) {
-                if (rx_.size() >= cfg_.rx_fifo_depth)
-                    intr_latched_ |= (1u << i2c_intr::RX_OVERFLOW);
-                else
+                if (rx_.size() >= cfg_.rx_fifo_depth) {
+                    if (drop_en) {
+                        intr_latched_ |= (1u << i2c_intr::RX_OVERFLOW);
+                    } else {
+                        rx_held_.push_back(b);
+                    }
+                } else {
                     rx_.push_back(b);
+                }
+            }
+            if (!rx_held_.empty()) {
+                rx_held_stop_ = with_stop;
             }
         }
     };
@@ -334,8 +367,11 @@ void i2c_controller::drain_fmt()
 
         if (e.start) {
             if (seg_open) {
-                execute();
-                if (halted_) break;
+                execute(false);
+                if (halted_ || !rx_held_.empty()) {
+                    if (!rx_held_.empty()) fmt_.push_front(e);
+                    break;
+                }
             }
             seg_open  = true;
             seg_addr  = static_cast<uint8_t>(e.byte >> 1);
@@ -357,19 +393,19 @@ void i2c_controller::drain_fmt()
 
         if (e.stop) {
             if (seg_open) {
-                execute();
+                execute(true);
                 seg_open = false;
             }
-            if (!halted_)
+            if (!halted_ && rx_held_.empty())
                 intr_latched_ |= (1u << i2c_intr::CMD_COMPLETE);
-            if (halted_) break;
+            if (halted_ || !rx_held_.empty()) break;
         }
     }
 
     // A trailing open segment (no STOP yet) is executed so reads surface
     // immediately in this loosely-timed model.
-    if (seg_open && !halted_)
-        execute();
+    if (seg_open && !halted_ && rx_held_.empty())
+        execute(false);
 
     schedule_recompute();
 }
@@ -393,7 +429,7 @@ uint32_t i2c_controller::compute_status() const
     if (fmt_full)                 s |= (1u << i2c_status::FMTFULL);
     if (rx_full)                  s |= (1u << i2c_status::RXFULL);
     if (fmt_empty)                s |= (1u << i2c_status::FMTEMPTY);
-    if (fmt_empty && !halted_)    s |= (1u << i2c_status::HOSTIDLE);
+    if (fmt_empty && !halted_ && rx_held_.empty()) s |= (1u << i2c_status::HOSTIDLE);
     s |= (1u << i2c_status::TARGETIDLE); // functionally always idle (LT)
     if (rx_empty)                 s |= (1u << i2c_status::RXEMPTY);
     if (tx_full)                  s |= (1u << i2c_status::TXFULL);
@@ -496,12 +532,31 @@ bool i2c_controller::reg_write(uint64_t off, uint32_t data)
         intr_force_    = (data & i2c_intr::LEVEL_MASK);
         schedule_recompute();
         return true;
-    case i2c_controller_cfg::CTRL:
+    case i2c_controller_cfg::CTRL: {
+        const bool was_host = regmodel::bit(ctrl_.read(), i2c_ctrl::ENABLEHOST);
         regmap_.write(off, data);
-        if ((ctrl_.read() & (1u << i2c_ctrl::ENABLEHOST)) && !halted_ && !fmt_.empty())
+        const bool now_host = regmodel::bit(ctrl_.read(), i2c_ctrl::ENABLEHOST);
+        const bool drop_en  = regmodel::bit(ctrl_.read(), i2c_ctrl::RX_FULL_DROP_EN);
+        if (!rx_held_.empty()) {
+            if (was_host && !now_host) {
+                rx_held_.clear();
+                rx_held_stop_ = false;
+                intr_latched_ |= (1u << i2c_intr::RX_OVERFLOW);
+            } else if (now_host && drop_en) {
+                rx_held_.clear();
+                intr_latched_ |= (1u << i2c_intr::RX_OVERFLOW);
+                if (rx_held_stop_) {
+                    rx_held_stop_ = false;
+                    if (!halted_)
+                        intr_latched_ |= (1u << i2c_intr::CMD_COMPLETE);
+                }
+            }
+        }
+        if (now_host && !halted_ && rx_held_.empty() && !fmt_.empty())
             schedule_xfer();
         schedule_recompute();
         return true;
+    }
     case i2c_controller_cfg::FDATA:
         push_fmt(data);
         return true;
