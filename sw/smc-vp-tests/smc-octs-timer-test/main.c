@@ -243,29 +243,19 @@ int main(void)
         pass = 0;
     }
 
-    /* -------- 10. Re-START reloads the preset ----------------------------- */
-    /* Reloading a preset well below the live count must pull the count back
-     * down -- proof that START re-loads rather than resuming. */
+    /* -------- 10. START is start-once while running (#4116) --------------- */
+    /* Writing START again once the primary is already running must NOT reload
+     * the counter; COUNT keeps advancing monotonically. */
     const uint64_t preset2 = 0x100ull;
     uint64_t pre_restart = timer_count();
     timer_set_preset(preset2);
     REG_WRITE(TIMER(OCTS_TIMER_START), 1u);
     spin(SPIN_ITERS);
     uint64_t c3 = timer_count();
-    printf("re-START with preset 0x%x: COUNT 0x%x -> 0x%x\n",
+    printf("re-START while running (preset 0x%x): COUNT 0x%x -> 0x%x\n",
            (uint32_t)preset2, (uint32_t)pre_restart, (uint32_t)c3);
-    if (pre_restart <= preset2) {
-        printf("  FAIL: COUNT 0x%x never passed the new preset 0x%x, so the "
-               "reload check proves nothing\n",
-               (uint32_t)pre_restart, (uint32_t)preset2);
-        pass = 0;
-    } else if (c3 >= pre_restart) {
-        printf("  FAIL: COUNT did not reload from preset on re-START\n");
-        pass = 0;
-    }
-    if (c3 < preset2) {
-        printf("  FAIL: COUNT 0x%x below the reloaded preset 0x%x\n",
-               (uint32_t)c3, (uint32_t)preset2);
+    if (c3 <= pre_restart) {
+        printf("  FAIL: COUNT did not stay monotonic on second START\n");
         pass = 0;
     }
 
