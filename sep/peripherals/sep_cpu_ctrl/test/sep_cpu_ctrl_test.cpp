@@ -247,12 +247,12 @@ SC_MODULE(Tb) {
         std::cout << "[PASS] T8: TIMEOUT_COUNT_DMA 48-bit mask\n";
 
         // ------------------------------------------------------------------
-        // T9: SEP_GLOBAL_BASE_ADDR 56-bit mask
+        // T9: SEP_GLOBAL_BASE_ADDR mask, bits [55:12]
         // ------------------------------------------------------------------
         do_write(0x0C0, 0xFFFFFFFFFFFFFFFFULL);
         v = do_read(0x0C0);
-        assert(v == 0x00FFFFFFFFFFFFFFULL);
-        std::cout << "[PASS] T9: SEP_GLOBAL_BASE_ADDR 56-bit mask\n";
+        assert(v == 0x00FFFFFFFFFFF000ULL);
+        std::cout << "[PASS] T9: SEP_GLOBAL_BASE_ADDR mask [55:12]\n";
 
         // ------------------------------------------------------------------
         // T10: Fuse sense status from hwif_in (boot-critical)
@@ -320,8 +320,8 @@ SC_MODULE(Tb) {
         // T14: SEP_GLOBAL_BASE_ADDR writes drive sep_global_base_addr_o, and
         // SEP_REGION_SIZE is read-only. The SMU interconnect places its SEP
         // aperture from these, so a firmware reprogram has to be visible on the
-        // port and not only in the register file. addr is [55:0]: the bits above
-        // it are reserved and must not reach the export.
+        // port and not only in the register file. addr is [55:12]: the bits below
+        // and above it are reserved and must not reach the export.
         // ------------------------------------------------------------------
         // Two zero-time waits throughout: the callback only requests a
         // republish, so the driving process runs one delta later and its signal
@@ -339,7 +339,7 @@ SC_MODULE(Tb) {
         do_write(0x0D0, 0xFFFF'FFFF'FFFF'FFFFULL);
         wait(sc_core::SC_ZERO_TIME);
         wait(sc_core::SC_ZERO_TIME);
-        assert(global_base_sig.read() == 0x00FF'FFFF'FFFF'FFFFULL); // [55:0]
+        assert(global_base_sig.read() == 0x00FF'FFFF'FFFF'F000ULL); // [55:12]
         assert(region_size_sig.read() == 0x0100'0000ULL);
         std::cout << "[PASS] T14: SEP_GLOBAL_BASE_ADDR drives its export with reserved bits masked; SEP_REGION_SIZE ignores writes\n";
 
@@ -349,7 +349,7 @@ SC_MODULE(Tb) {
         dut.SEP_GLOBAL_BASE_ADDR = 0x4000'0000ULL;
         dut.SEP_REGION_SIZE      = 0x0800'0000ULL;
         wait(sc_core::SC_ZERO_TIME);
-        assert(global_base_sig.read() == 0x00FF'FFFF'FFFF'FFFFULL); // still stale
+        assert(global_base_sig.read() == 0x00FF'FFFF'FFFF'F000ULL); // still stale
         dut.publish_inbound_window();
         wait(sc_core::SC_ZERO_TIME);
         wait(sc_core::SC_ZERO_TIME); // notify(SC_ZERO_TIME) + signal update

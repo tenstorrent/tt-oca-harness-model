@@ -50,7 +50,7 @@ Source: `test/sep_cpu_ctrl_test.cpp`. Names are the `T*` titles.
 |T6 |TIMEOUT_CLEAR reads 0 |singlepulse |Positive
 |T7 |TIMEOUT_MODE reads 0 |WO from software |Positive
 |T8 |TIMEOUT_COUNT mask |48-bit DMA count |Positive
-|T9 |SEP_GLOBAL_BASE_ADDR mask |56-bit |Positive
+|T9 |SEP_GLOBAL_BASE_ADDR mask |Bits [55:12] |Positive
 |T10 |Fuse-sense status |`hwif_in` reads |Positive
 |T11 |TIMEOUT_CLEAR write |Clears matching `hwif_in` bits |Positive
 |T12 |SEP_TEST_CTRL |fast_* / standalone from `hwif_in` |Positive
