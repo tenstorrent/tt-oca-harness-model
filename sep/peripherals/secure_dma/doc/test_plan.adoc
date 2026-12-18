@@ -61,7 +61,7 @@ is large; rows below group it.
 |011 |Handshake |All 11 triggers, auto-clear, no drain before trigger, final chunk clears go |Positive
 |012 |Edges |Trigger off, hash opcode without initial transfer, clear-bus error |Mixed
 |013 |Zero fill |Opcode 0x4: zeros written with no read, no digest, handshake and no-bytes-left refusals, per-beat range bound, source still validated; a copy or SHA-256 start with no bytes left refused too |Mixed
-|014 |State machine |Beat shape and byte enables, chunk pause and continue, fixed-address writeback, error state, abort, status-type interrupts, handshake levels and clear order, initial_transfer, range and address-width checks, SHA partial word, captured digest swap, two-chunk zero fill, RANGE_REGWEN MuBi4 AND |Mixed
+|014 |State machine |Beat shape and byte enables, chunk pause and continue, fixed-address writeback, error state, abort, status-type interrupts, handshake levels and clear order, initial_transfer, range and address-width checks, SHA partial word, captured digest swap, two-chunk zero fill, RANGE_REGWEN MuBi4 AND, addresses kept across a no-bytes-left refusal |Mixed
 |===
 
 ====== Platform firmware tests

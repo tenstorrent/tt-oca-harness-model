@@ -814,6 +814,7 @@ public:
   void test_func014_digest_swap_captured();
   void test_func014_zero_fill_chunk_pause();
   void test_func014_range_regwen_mubi_and();
+  void test_func014_no_bytes_left_keeps_address();
   void test_hw_handshake_auto_clear_bus_error_halts();
   void test_sha2_requires_four_byte_width_size_error();
   void test_chunk_size_exceeds_total_size_warning();

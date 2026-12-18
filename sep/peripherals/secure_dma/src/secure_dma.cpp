@@ -460,14 +460,16 @@ uint32_t secure_dma_model::setup_beat() {
       return reg;
     return prev + width;
   };
-  m_src_addr_q = next_address(static_cast<uint32_t>(SRC_CONFIG),
-                              (static_cast<uint64_t>(src_hi) << 32) | src_lo, m_src_addr_q);
-  m_dst_addr_q = next_address(static_cast<uint32_t>(DST_CONFIG),
-                              (static_cast<uint64_t>(dst_hi) << 32) | dst_lo, m_dst_addr_q);
+  const uint64_t src_addr = next_address(static_cast<uint32_t>(SRC_CONFIG),
+                                          (static_cast<uint64_t>(src_hi) << 32) | src_lo,
+                                          m_src_addr_q);
+  const uint64_t dst_addr = next_address(static_cast<uint32_t>(DST_CONFIG),
+                                          (static_cast<uint64_t>(dst_hi) << 32) | dst_lo,
+                                          m_dst_addr_q);
 
   const uint32_t remaining = std::min(total - m_transfer_byte, chunk - m_chunk_byte);
-  const unsigned src_lane = static_cast<unsigned>(m_src_addr_q & 0x3);
-  const unsigned dst_lane = static_cast<unsigned>(m_dst_addr_q & 0x3);
+  const unsigned src_lane = static_cast<unsigned>(src_addr & 0x3);
+  const unsigned dst_lane = static_cast<unsigned>(dst_addr & 0x3);
   switch (width) {
   case 1:
     m_src_be_q = static_cast<uint8_t>((0x1u << src_lane) & 0xF);
@@ -521,14 +523,18 @@ uint32_t secure_dma_model::setup_beat() {
   if (is_soc_asid(dst_asid) && src_asid == ASID_OT &&
       (src_lo > limit || src_lo < base || static_cast<uint64_t>(src_lo) + chunk > limit))
     errors |= ERR_SRC_ADDR;
-  // A start with no bytes left fails without a read or a write, whatever the
-  // opcode; within a transfer a beat is set up only with bytes left.
-  if (m_transfer_byte >= total)
+  // A start with no bytes left captures no address and fails without a read of the source
+  // or a write of the destination, whatever the opcode; every later beat has bytes left.
+  if (m_transfer_byte >= total) {
     errors |= ERR_SIZE;
+  } else {
+    m_src_addr_q = src_addr;
+    m_dst_addr_q = dst_addr;
+  }
   if (zero_fill) {
     // Every beat inside the enabled range.
-    const uint64_t beat_end = m_dst_addr_q - 1 + std::min(remaining, width);
-    if (m_dst_addr_q < base || beat_end > limit)
+    const uint64_t beat_end = dst_addr - 1 + std::min(remaining, width);
+    if (dst_addr < base || beat_end > limit)
       errors |= ERR_DST_ADDR;
   }
   if (is_32bit_asid(src_asid) && src_hi != 0)

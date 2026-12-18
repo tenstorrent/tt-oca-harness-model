@@ -73,7 +73,9 @@ Platforms: `smc-vp`, `sep-vp`, `smu-vp`.
 - **SEP secure DMA start with no bytes left**: a start whose bytes already moved
   reach `TOTAL_DATA_SIZE`, such as `GO` with `INITIAL_TRANSFER` clear after the
   last chunk, ends in `SIZE_ERROR` without a read or a write, whatever the opcode,
-  as the RTL does. Before, only a zero fill was refused this way.
+  as the RTL does. Before, only a zero fill was refused this way. The refused start
+  captures no address, so once `TOTAL_DATA_SIZE` is raised the next chunk starts
+  where the previous one ended rather than one beat later.
 - **Test knobs for boot scenarios**: test-only settings, off by default, that stand
   in for agents the platforms do not model. Each is documented with its component.
   - `dut.cluster.inject_manifest_offset` and `inject_park_with_manifest`: an OCCP
