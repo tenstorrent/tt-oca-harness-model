@@ -20,6 +20,8 @@
  * - inline hashing masks a partial final word, and the digest swap is taken
  *   only by the initial start;
  * - a zero fill stops between chunks and resumes like a copy;
+ * - a start refused with no bytes left keeps the addresses, so the chunk after
+ *   TOTAL_DATA_SIZE is raised starts where the previous one ended;
  * - RANGE_REGWEN stores the MuBi4 AND of its value and the write.
  */
 
@@ -152,6 +154,7 @@ void testbench::run_func014_tests() {
   test_func014_digest_swap_captured();
   test_func014_zero_fill_chunk_pause();
   test_func014_range_regwen_mubi_and();
+  test_func014_no_bytes_left_keeps_address();
 }
 
 void testbench::test_func014_one_byte_beats() {
@@ -825,6 +828,65 @@ void testbench::test_func014_range_regwen_mubi_and() {
       passed = false;
       msg << hex(r.first) << " then " << hex(r.second) << ": "
           << hex(reg(t, tb::RANGE_REGWEN_OFFSET)) << ", expected " << hex(r.want) << "; ";
+    }
+  }
+  report_test_result(test_name, passed, msg.str());
+}
+
+void testbench::test_func014_no_bytes_left_keeps_address() {
+  const char *test_name =
+      "FUNC-014 TC019: a start refused with no bytes left keeps the addresses for the next chunk";
+  REG_INFO(1, logger) << "Running: " << test_name << std::endl;
+  bool passed = true;
+  std::stringstream msg;
+  secure_dma_test *t = m_test.get();
+  t->apply_reset(sc_time(100, SC_NS));
+  wait(20, SC_NS);
+
+  xfer x;
+  x.total = 16;
+  x.chunk = 16;
+  fill_ot(t, kSrc, kDst, 40);
+  program(t, x);
+  t->register_write_32(tb::CONTROL_OFFSET, kGo | kInitial);
+  uint32_t status = wait_status(t, kDone | kError);
+  if ((status & (kBusy | kDone | kError)) != kDone) {
+    passed = false;
+    msg << "after chunk 1 STATUS " << hex(status) << "; ";
+  }
+
+  t->m_beats.clear();
+  t->register_write_32(tb::CONTROL_OFFSET, kGo);
+  status = wait_status(t, kError);
+  if ((status & kError) == 0 || reg(t, tb::ERROR_CODE_OFFSET) != kErrSize || !t->m_beats.empty()) {
+    passed = false;
+    msg << "no-bytes-left start STATUS " << hex(status) << " ERROR_CODE "
+        << hex(reg(t, tb::ERROR_CODE_OFFSET)) << ", " << t->m_beats.size() << " beats; ";
+  }
+  t->register_write_32(tb::STATUS_OFFSET, kError);
+
+  t->register_write_32(tb::TOTAL_DATA_SIZE_OFFSET, 32);
+  t->m_beats.clear();
+  t->register_write_32(tb::CONTROL_OFFSET, kGo);
+  status = wait_status(t, kDone | kError);
+  if ((status & (kBusy | kDone | kError)) != kDone) {
+    passed = false;
+    msg << "after chunk 2 STATUS " << hex(status) << " ERROR_CODE "
+        << hex(reg(t, tb::ERROR_CODE_OFFSET)) << "; ";
+  }
+  if (t->m_beats.size() != 8) {
+    passed = false;
+    msg << t->m_beats.size() << " chunk 2 beats, expected 8; ";
+  } else {
+    expect_beat(t->m_beats[0], 'O', false, kSrc + 16, 0xF, msg, passed, "chunk 2 read 1");
+    expect_beat(t->m_beats[1], 'O', true, kDst + 16, 0xF, msg, passed, "chunk 2 write 1");
+  }
+  for (uint32_t i = 0; i < 40; ++i) {
+    const uint8_t want = i < 32 ? static_cast<uint8_t>(0x40 + i) : kSentinel;
+    if (t->read_ot_memory_w_byte(kDst + i) != want) {
+      passed = false;
+      msg << "dst byte " << i << " = " << hex(t->read_ot_memory_w_byte(kDst + i)) << "; ";
+      break;
     }
   }
   report_test_result(test_name, passed, msg.str());
