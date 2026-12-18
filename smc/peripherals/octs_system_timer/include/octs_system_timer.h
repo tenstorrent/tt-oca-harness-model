@@ -153,14 +153,16 @@ struct octs_system_timer_cfg {
     static constexpr uint64_t WINDOW_SIZE = 0x24;
 
     // ---- Reset values (RDL field defaults) ----
-    static constexpr uint32_t CTRL_RESET = 0x0001020A;  // STEP=1, PW=2, CV=10
+    static constexpr uint32_t CTRL_RESET = 0x0501020Au; // LG=5, STEP=1, PW=2, CV=10
 
     // ---- Field masks / positions ----
-    static constexpr uint32_t START_MASK       = 0x1u;
-    static constexpr uint32_t CTRL_WMASK       = 0x00FFFFFFu;  // [31:24] rsvd
+    static constexpr uint32_t START_MASK       = 0x1u << 0;
+    static constexpr uint32_t RESYNC_MASK      = 0x1u << 1;
+    static constexpr uint32_t CTRL_WMASK       = 0xFFFFFFFFu;
     static constexpr uint32_t STATUS_MODE      = 0x1u << 0;
     static constexpr uint32_t STATUS_RUNNING   = 0x1u << 4;
-    static constexpr uint32_t STATUS_RMASK     = STATUS_MODE | STATUS_RUNNING;
+    static constexpr uint32_t STATUS_SYNCED    = 0x1u << 8;
+    static constexpr uint32_t STATUS_RMASK     = STATUS_MODE | STATUS_RUNNING | STATUS_SYNCED;
     static constexpr uint32_t GPIO_ENABLE_MASK = 0x1u;
 };
 
@@ -241,11 +243,13 @@ public:
     uint32_t dbg_credit_expired()  const { return credit_expired_; }
     uint32_t dbg_credit_expired_max() const { return credit_expired_max_; }
     bool     dbg_enabled()         const { return enable_; }
+    bool     dbg_synced()          const { return in_sync_; }
     uint8_t  dbg_credit_counter()  const { return credit_counter_; }
 
     uint8_t  credit_val()   const { return static_cast<uint8_t>(ctrl_ & 0xFFu); }
     uint8_t  pulse_width()  const { return static_cast<uint8_t>((ctrl_ >> 8) & 0xFFu); }
     uint8_t  step()         const { return static_cast<uint8_t>((ctrl_ >> 16) & 0xFFu); }
+    uint8_t  load_guard()   const { return static_cast<uint8_t>((ctrl_ >> 24) & 0xFFu); }
     /// PULSE_WIDTH with the RTL's "0 rounds up to 1" rule applied.
     uint8_t  eff_pulse_width() const {
         const uint8_t pw = pulse_width();
@@ -255,9 +259,6 @@ public:
     void dump_state(std::ostream& os = std::cout) const;
 
 private:
-    /// Pulse-generator FSM states (mirrors `pulse_state_t` in the RTL).
-    enum class pulse_state : uint8_t { idle = 0, sync_load = 1, credit = 2 };
-
     // ---- TLM ------------------------------------------------------------
     void b_transport(tlm::tlm_generic_payload& gp, sc_core::sc_time& delay);
     bool reg_read (uint64_t off, uint32_t& data) const;
@@ -279,21 +280,30 @@ private:
     uint32_t preset_lo_          = 0;
     uint32_t preset_hi_          = 0;
     bool     gpio_enable_        = false;
-    /// START is a singlepulse: a write of 1 arms this, and the next rising
-    /// edge presents it to the datapath for exactly one cycle.
+    /// START / RESYNC are singlepulse: a write of 1 arms them, and the next
+    /// rising edge presents them to the datapath for exactly one cycle.
     bool     start_req_          = false;
+    bool     resync_req_         = false;
+    /// Writing TIMER_PRESET_HI commits the 64-bit preset for one match pulse.
+    bool     preset_commit_req_  = false;
     /// Peak of `credit_expired_`, surfaced by the CREDIT_EXPIRED register.
     uint32_t credit_expired_max_ = 0;
 
     // ---- Core datapath state (values valid for the current cycle) -------
     bool        enable_          = false;   ///< Sticky; set by START / sync_load.
     uint64_t    timer_count_     = 0;
+    uint64_t    match_preset_    = 0;       ///< Committed preset for PRIMARY match.
+    bool        match_armed_     = false;   ///< Armed on PRESET_HI write, disarmed on match/START.
+    bool        in_sync_         = false;   ///< SECONDARY STATUS.SYNCED.
+    uint8_t     load_guard_cnt_  = 0;       ///< SECONDARY post-load credit guard counter.
     uint8_t     credit_counter_  = 0;       ///< PRIMARY credit generator.
     uint64_t    expected_count_  = 0;       ///< SECONDARY expected timeline.
     uint32_t    cur_credits_     = 0;       ///< SECONDARY budget (9-bit).
     uint32_t    credit_expired_  = 0;       ///< SECONDARY expiry counter.
-    pulse_state pulse_active_    = pulse_state::idle;
-    uint8_t     pulse_counter_   = 0;
+    bool        sync_pulse_      = false;   ///< Independent sync-load pulse generator.
+    uint8_t     sync_pulse_cnt_  = 0;
+    bool        credit_pulse_    = false;   ///< Independent credit pulse generator.
+    uint8_t     credit_pulse_cnt_ = 0;
 
     // Input synchronizer chain: input flop -> 2-flop sync -> edge-detect flop.
     bool sl_flop_ = false, sl_sync0_ = false, sl_sync1_ = false, sl_last_ = false;

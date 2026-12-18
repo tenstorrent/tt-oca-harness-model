@@ -442,10 +442,11 @@ void tb::test_register_contracts()
 {
     banner("3. RW / RO / reserved-bit contracts");
 
-    // CTRL: [23:0] writable, [31:24] reserved -> read-as-zero / write-ignore.
+    // CTRL: [31:0] writable (LOAD_GUARD[31:24], STEP[23:16], PULSE_WIDTH[15:8], CREDIT_VAL[7:0]).
     drv_x.write32(cfg_t::OFF_CTRL, 0xFF030415u);
-    CHECK_EQ("CTRL drops reserved [31:24]", drv_x.read32(cfg_t::OFF_CTRL),
-             0x00030415u);
+    CHECK_EQ("CTRL retains LOAD_GUARD [31:24]", drv_x.read32(cfg_t::OFF_CTRL),
+             0xFF030415u);
+    CHECK_EQ("CTRL.LOAD_GUARD written",  dut_x.load_guard(),  0xFFu);
     CHECK_EQ("CTRL.CREDIT_VAL written",  dut_x.credit_val(),  0x15u);
     CHECK_EQ("CTRL.PULSE_WIDTH written", dut_x.pulse_width(), 0x04u);
     CHECK_EQ("CTRL.STEP written",        dut_x.step(),        0x03u);
@@ -637,9 +638,9 @@ void tb::test_primary_to_secondary_sync()
     // by real credit pulses, not just by its initial sync_load.
     advance(kThreePeriods);
 
-    CHECK_EQ("SECONDARY reports MODE=1 and RUNNING",
+    CHECK_EQ("SECONDARY reports MODE=1, RUNNING, and SYNCED",
              drv_s.read32(cfg_t::OFF_STATUS),
-             cfg_t::STATUS_MODE | cfg_t::STATUS_RUNNING);
+             cfg_t::STATUS_MODE | cfg_t::STATUS_RUNNING | cfg_t::STATUS_SYNCED);
     CHECK_TRUE("SECONDARY has credits left", credleft_s.read());
     CHECK_EQ("SECONDARY never starved", drv_s.read32(cfg_t::OFF_CREDIT_EXPIRED),
              0u);
@@ -698,9 +699,9 @@ void tb::test_secondary_load_and_starvation()
     CHECK_EQ("COUNT_LO matches preset after sync",
              drv_x.read32(cfg_t::OFF_TIMER_COUNT_LO),
              static_cast<uint32_t>(preset));
-    CHECK_EQ("SECONDARY is RUNNING after sync_load",
+    CHECK_EQ("SECONDARY is RUNNING and SYNCED after sync_load",
              drv_x.read32(cfg_t::OFF_STATUS),
-             cfg_t::STATUS_MODE | cfg_t::STATUS_RUNNING);
+             cfg_t::STATUS_MODE | cfg_t::STATUS_RUNNING | cfg_t::STATUS_SYNCED);
     CHECK_EQ("expected_count anchored to preset", dut_x.dbg_expected_count(),
              preset);
     CHECK_EQ("sync_load clears the expiry counter", dut_x.dbg_credit_expired(),
@@ -804,14 +805,14 @@ void tb::test_secondary_reanchor_with_step()
     CHECK_EQ("COUNT_LO loaded preset", drv_x.read32(cfg_t::OFF_TIMER_COUNT_LO),
              static_cast<uint32_t>(preset));
 
-    // cur_credits: 0 -> 3 -> 6 -> 9 -> 12, so the counter runs to preset+12
-    // and then halts one cycle later.
+    // cur_credits: 0 -> 3 -> 6 -> 9 -> 10 (last step clamped to credits left, #4293),
+    // so the counter reaches preset+10 and halts without ever moving backward.
     advance(4);
-    CHECK_EQ("counter overshoots to preset + 12", count_x.read(), preset + 12);
+    CHECK_EQ("counter clamps last step to preset + 10", count_x.read(), preset + 10);
     advance();
-    CHECK_EQ("counter halts past the budget", count_x.read(), preset + 12);
-    CHECK_EQ("cur_credits overshot CREDIT_VAL", dut_x.dbg_cur_credits(), 12u);
-    CHECK_EQ("cur_credits_debug_o overshot", cred_x.read(), 12u);
+    CHECK_EQ("counter halts at the budget boundary", count_x.read(), preset + 10);
+    CHECK_EQ("cur_credits capped at CREDIT_VAL", dut_x.dbg_cur_credits(), 10u);
+    CHECK_EQ("cur_credits_debug_o capped at CREDIT_VAL", cred_x.read(), 10u);
 
     pulse(cc_drv, 2);
     advance(kDocumentedSyncLatency - 2);
@@ -1134,9 +1135,9 @@ void tb::test_input_pulse_shapes()
     pulse(sl_drv, 1);
     advance(kDocumentedSyncLatency - 1);
     CHECK_EQ("one-cycle sync loads preset", count_x.read(), 0x400u);
-    CHECK_EQ("STATUS RUNNING after one-cycle sync",
+    CHECK_EQ("STATUS RUNNING+SYNCED after one-cycle sync",
              drv_x.read32(cfg_t::OFF_STATUS),
-             cfg_t::STATUS_MODE | cfg_t::STATUS_RUNNING);
+             cfg_t::STATUS_MODE | cfg_t::STATUS_RUNNING | cfg_t::STATUS_SYNCED);
 
     // Long-held-high: only the rising edge matters; hold must not re-trigger.
     const uint64_t after_one = count_x.read();
@@ -1144,17 +1145,26 @@ void tb::test_input_pulse_shapes()
     advance(20);
     CHECK_TRUE("long-held sync does not re-load (count advanced by STEP)",
                count_x.read() > after_one);
-    // Still enabled from first edge; a second rising edge needs a low first.
+    // While STATUS.SYNCED is set, a second rising edge is ignored (#4116).
     const uint64_t before_fall = count_x.read();
     sl_drv.write(false);
     advance(2);
-    sl_drv.write(true);  // second rising edge -> reload preset
+    sl_drv.write(true);  // second rising edge -> ignored while SYNCED
     advance(kDocumentedSyncLatency);
-    CHECK_EQ("second rising edge reloads preset", count_x.read(), 0x400u);
+    CHECK_EQ("second rising edge ignored while SYNCED", count_x.read(), before_fall);
     sl_drv.write(false);
     advance(2);
-    CHECK_TRUE("count left the reload point", count_x.read() != before_fall ||
-               count_x.read() == 0x400u);
+    // Writing TIMER_START.RESYNC clears STATUS.SYNCED so the next sync_load reloads.
+    drv_x.write32(cfg_t::OFF_TIMER_START, cfg_t::RESYNC_MASK);
+    advance(1);
+    CHECK_TRUE("RESYNC clears STATUS.SYNCED",
+               (drv_x.read32(cfg_t::OFF_STATUS) & cfg_t::STATUS_SYNCED) == 0u);
+    sl_drv.write(true);
+    advance(kDocumentedSyncLatency);
+    CHECK_EQ("sync_load after RESYNC reloads preset", count_x.read(), 0x400u);
+    sl_drv.write(false);
+    advance(2);
+    CHECK_TRUE("count left the reload point", count_x.read() != before_fall);
 
     // Back-to-back sync pulses with one low cycle between them.
     apply_reset();
@@ -1167,29 +1177,31 @@ void tb::test_input_pulse_shapes()
     CHECK_TRUE("back-to-back sync edges were consumed",
                dut_x.dbg_enabled() && count_x.read() >= 0x410u);
 
-    // Simultaneous sync + credit: sync wins for count (sl before cc in else-if).
+    // Simultaneous sync + credit after RESYNC: sync wins for count (and drops credit).
     apply_reset();
     drv_x.write32(cfg_t::OFF_CTRL, (1u << 16) | (2u << 8) | 10u);
     drv_x.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x500u);
-    // First establish expected_count via a sync, then starve, then fire both.
+    // First establish expected_count via a sync, then starve, RESYNC, and fire both.
     pulse(sl_drv, 2);
     advance(kDocumentedSyncLatency - 2);
     advance(12);  // exhaust budget
     CHECK_TRUE("pre: starved before dual pulse", !credleft_x.read());
     const uint64_t halted = count_x.read();
+    drv_x.write32(cfg_t::OFF_TIMER_START, cfg_t::RESYNC_MASK);
+    advance(1);
     sl_drv.write(true);
     cc_drv.write(true);
     advance(1);
     sl_drv.write(false);
     cc_drv.write(false);
     advance(kDocumentedSyncLatency - 1);
-    // Both edges emerge the same cycle; sl_pulse branch wins -> load preset.
-    CHECK_EQ("simultaneous sync+credit: sync wins (reload preset)",
+    // Both edges emerge the same cycle; sync_load_accept wins -> load preset.
+    CHECK_EQ("simultaneous sync+credit after RESYNC: sync wins (reload preset)",
              count_x.read(), 0x500u);
     CHECK_TRUE("simultaneous path left credits available", credleft_x.read());
     CHECK_TRUE("count left the halted value", count_x.read() != halted);
 
-    // Credit before sync (separate edges): credit re-anchors, then sync loads.
+    // Credit before sync (separate edges): credit re-anchors, then RESYNC+sync loads.
     apply_reset();
     drv_x.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x600u);
     pulse(sl_drv, 2);
@@ -1203,9 +1215,11 @@ void tb::test_input_pulse_shapes()
     CHECK_EQ("COUNT_LO after credit-before-sync",
              drv_x.read32(cfg_t::OFF_TIMER_COUNT_LO),
              static_cast<uint32_t>(expected_before + dut_x.credit_val()));
+    drv_x.write32(cfg_t::OFF_TIMER_START, cfg_t::RESYNC_MASK);
+    advance(1);
     pulse(sl_drv, 1);
     advance(kDocumentedSyncLatency - 1);
-    CHECK_EQ("later sync reloads preset", count_x.read(), 0x600u);
+    CHECK_EQ("later sync after RESYNC reloads preset", count_x.read(), 0x600u);
 
     // Pulses in PRIMARY mode: sync inputs are gated off; outputs may still
     // respond to START, but external sync/credit levels must not move count.
@@ -1268,15 +1282,16 @@ void tb::test_simultaneous_transitions()
     while (!cc_p2s.read() && waited < 8) { advance(); ++waited; }
     if (cc_p2s.read()) advance(1);  // consume credit pulse (PW=1)
     CHECK_TRUE("pulse FSM idle before dual event", !sl_p2s.read() && !cc_p2s.read());
-    // Next credit_gen is 2 cycles away; arm START so it wins over credit.
+    // Second START on an already-running PRIMARY is ignored (#4116):
+    // count stays on course and does not reload 0x99.
+    const uint64_t before_second_start = count_p.read();
     drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x99u);
     drv_p.write32(cfg_t::OFF_TIMER_START, 1u);
     advance();
-    CHECK_TRUE("START wins pulse FSM (sync_load_o)", sl_p2s.read());
-    CHECK_TRUE("credit output not chosen over START", !cc_p2s.read());
-    CHECK_EQ("START reload wins count path", count_p.read(), 0x99u);
+    CHECK_TRUE("second START does not emit sync_load_o", !sl_p2s.read());
+    CHECK_EQ("second START leaves count on course", count_p.read(), before_second_start + 1u);
 
-    // SECONDARY: sl_pulse and cc_pulse same cycle — sync branch wins.
+    // SECONDARY: sl_pulse and cc_pulse same cycle after RESYNC — sync branch wins.
     apply_reset();
     is_primary_x.write(false);
     drv_x.write32(cfg_t::OFF_CTRL, (1u << 16) | (2u << 8) | 10u);
@@ -1284,6 +1299,8 @@ void tb::test_simultaneous_transitions()
     pulse(sl_drv, 2);
     advance(kDocumentedSyncLatency - 2);
     advance(12);
+    drv_x.write32(cfg_t::OFF_TIMER_START, cfg_t::RESYNC_MASK);
+    advance(1);
     // Align both rising edges into the edge-detect stage together.
     sl_drv.write(false);
     cc_drv.write(false);
@@ -1421,16 +1438,15 @@ void tb::test_programming_edges()
     advance();
     CHECK_TRUE("PW=255: sync low after 255", !sl_p2s.read());
 
-    // CREDIT_VAL=1: credit_gen wants every idle cycle, but START's sync_load
-    // occupies the pulse FSM for eff_PW cycles first (CV<=PW also warns).
+    // CREDIT_VAL=1: independent credit pulse generator fires immediately on
+    // the cycle after START (#4116), without waiting for sync_load to finish.
     apply_reset();
     drv_p.write32(cfg_t::OFF_CTRL, pack(1, 1, 1));  // CV=1, PW=1
     drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x4u);
     drv_p.write32(cfg_t::OFF_TIMER_START, 1u);
-    advance();  // START -> sync_load (PW=1)
-    advance();  // sync ends -> idle (credit_gen was true but FSM not idle)
-    advance();  // now idle + credit_gen -> credit pulse
-    CHECK_TRUE("CV=1: credit pulse after sync releases the FSM", cc_p2s.read());
+    advance();  // START -> sync_load (PW=1), enable becomes 1
+    advance();  // credit_gen_pulse fires immediately on independent generator
+    CHECK_TRUE("CV=1: credit pulse fires independently after START", cc_p2s.read());
 
     // CREDIT_VAL=255, PW=1: period 255.
     apply_reset();
@@ -1474,11 +1490,11 @@ void tb::test_programming_edges()
     drv_x.write32(cfg_t::OFF_TIMER_PRESET_LO, 0xA00u);
     pulse(sl_drv, 1);
     advance(kDocumentedSyncLatency - 1);
-    advance();  // one STEP add
-    CHECK_EQ("STEP>CV: count += 255", count_x.read(), 0xA00u + 255u);
-    CHECK_EQ("STEP>CV: cur_credits = 255", dut_x.dbg_cur_credits(), 255u);
+    advance();  // one STEP add, clamped to CV=10 (#4293)
+    CHECK_EQ("STEP>CV: count += CV (clamped)", count_x.read(), 0xA00u + 10u);
+    CHECK_EQ("STEP>CV: cur_credits = CV (clamped)", dut_x.dbg_cur_credits(), 10u);
     advance();
-    CHECK_EQ("STEP>CV: halted next cycle", count_x.read(), 0xA00u + 255u);
+    CHECK_EQ("STEP>CV: halted next cycle", count_x.read(), 0xA00u + 10u);
     CHECK_TRUE("STEP>CV: credits_left false", !credleft_x.read());
 
     // CV = PW + 1 (minimal legal).
@@ -1505,7 +1521,7 @@ void tb::test_start_retrigger()
 {
     banner("22. START retrigger while idle / sync / credit / SECONDARY");
 
-    // Idle PRIMARY: repeated START reloads preset each time.
+    // Idle PRIMARY: first START after reset loads preset; later START is ignored (#4116).
     apply_reset();
     is_primary_p.write(true);
     drv_p.write32(cfg_t::OFF_CTRL, cfg_t::CTRL_RESET);
@@ -1514,35 +1530,46 @@ void tb::test_start_retrigger()
     advance();
     CHECK_EQ("first START loads 0x100", count_p.read(), 0x100u);
     advance(5);
-    CHECK_TRUE("count advanced", count_p.read() > 0x100u);
+    CHECK_EQ("count advanced to 0x105", count_p.read(), 0x105u);
     drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x200u);
     drv_p.write32(cfg_t::OFF_TIMER_START, 1u);
     advance();
-    CHECK_EQ("retrigger START reloads new preset", count_p.read(), 0x200u);
-    CHECK_TRUE("retrigger from idle re-opens sync pulse", sl_p2s.read());
+    CHECK_EQ("second START ignored (count stays on course)", count_p.read(), 0x106u);
+    CHECK_TRUE("second START does not re-open sync pulse", !sl_p2s.read());
 
-    // During sync pulse: count reloads, but pulse FSM ignores START (not idle).
+    // Preset match on running PRIMARY (#4116): writing PRESET_LO then PRESET_HI
+    // arms a single sync_load pulse when count reaches the committed preset,
+    // without reloading count or disturbing the credit interval.
+    drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x10Au);
+    drv_p.write32(cfg_t::OFF_TIMER_PRESET_HI, 0u);  // commits 0x10A
+    advance(1);  // count=0x107, match_preset=0x10A, match_armed=1
+    advance(1);  // count=0x108
+    advance(1);  // count=0x109
+    CHECK_TRUE("sync_load still low before match", !sl_p2s.read());
+    advance(1);  // count=0x10A == match_preset -> sync_load rises!
+    CHECK_EQ("PRIMARY reached match preset", count_p.read(), 0x10Au);
+    CHECK_TRUE("preset match emits sync_load pulse", sl_p2s.read());
+    advance(2);  // PW=2 finishes
+    CHECK_TRUE("preset match sync_load ends after PW", !sl_p2s.read());
+
+    // During sync pulse: second START is ignored; sync pulse finishes remaining width.
     apply_reset();
     drv_p.write32(cfg_t::OFF_CTRL, (1u << 16) | (4u << 8) | 10u);  // PW=4
     drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x300u);
     drv_p.write32(cfg_t::OFF_TIMER_START, 1u);
     advance();
     CHECK_TRUE("in sync pulse", sl_p2s.read());
-    drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x301u);
+    drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x305u);
     drv_p.write32(cfg_t::OFF_TIMER_START, 1u);
     advance();
-    CHECK_EQ("START during sync reloads count", count_p.read(), 0x301u);
-    CHECK_TRUE("pulse FSM stays in sync_load (still high)", sl_p2s.read());
-    // Remaining width continues from pulse_counter — START did not restart pc.
-    // Timeline: cycle0 START->sync pc=0; cycle1 (retrigger) pc->1; then 2,3 -> idle.
+    CHECK_EQ("second START during sync leaves count on course", count_p.read(), 0x301u);
+    CHECK_TRUE("sync pulse continues (still high)", sl_p2s.read());
     advance(2);
-    CHECK_TRUE("sync still high mid-width after retrigger", sl_p2s.read());
+    CHECK_TRUE("sync still high mid-width", sl_p2s.read());
     advance(1);
-    CHECK_TRUE("sync ends on original remaining width (not full restart)",
-               !sl_p2s.read());
+    CHECK_TRUE("sync ends on original remaining width", !sl_p2s.read());
 
-    // During credit pulse: START reloads count; pulse FSM stays in credit
-    // (START only enters sync_load from idle).
+    // During credit pulse: preset match emits sync_load simultaneously with credit (#4116).
     apply_reset();
     drv_p.write32(cfg_t::OFF_CTRL, (1u << 16) | (3u << 8) | 4u);  // CV=4, PW=3
     drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x400u);
@@ -1552,12 +1579,33 @@ void tb::test_start_retrigger()
     unsigned w = 0;
     while (!cc_p2s.read() && w < 20) { advance(); ++w; }
     CHECK_TRUE("in credit pulse", cc_p2s.read());
-    drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x410u);
-    drv_p.write32(cfg_t::OFF_TIMER_START, 1u);
-    advance();
-    CHECK_EQ("START during credit reloads count", count_p.read(), 0x410u);
-    CHECK_TRUE("pulse FSM stays on credit (not forced to sync)",
-               cc_p2s.read() && !sl_p2s.read());
+    const uint64_t next_target = count_p.read() + 2u;
+    drv_p.write32(cfg_t::OFF_TIMER_PRESET_LO, static_cast<uint32_t>(next_target));
+    drv_p.write32(cfg_t::OFF_TIMER_PRESET_HI, 0u);  // commit match while credit pulse is active
+    advance(2);
+    CHECK_TRUE("preset match raises sync_load independently while credit is active",
+               sl_p2s.read());
+
+    // SECONDARY LOAD_GUARD (#4116): drops credit pulses for LOAD_GUARD cycles after load.
+    apply_reset();
+    is_primary_x.write(false);
+    // LOAD_GUARD=5, STEP=1, PW=2, CV=10
+    drv_x.write32(cfg_t::OFF_CTRL, (5u << 24) | (1u << 16) | (2u << 8) | 10u);
+    drv_x.write32(cfg_t::OFF_TIMER_PRESET_LO, 0x700u);
+    pulse(sl_drv, 1);
+    advance(kDocumentedSyncLatency - 1);
+    CHECK_EQ("LOAD_GUARD: secondary loaded 0x700", count_x.read(), 0x700u);
+    // Send a credit pulse that lands inside the 5-cycle LOAD_GUARD window.
+    pulse(cc_drv, 1);
+    advance(kDocumentedSyncLatency - 1);
+    CHECK_EQ("LOAD_GUARD: credit inside guard window dropped (expected_count unchanged)",
+             dut_x.dbg_expected_count(), 0x700u);
+    // Advance past guard window and send another credit pulse: must be accepted.
+    advance(6);
+    pulse(cc_drv, 1);
+    advance(kDocumentedSyncLatency - 1);
+    CHECK_EQ("LOAD_GUARD: credit after guard window accepted",
+             dut_x.dbg_expected_count(), 0x700u + 10u);
 
     // SECONDARY ignores reg_start_i. Enable stays clear and the count
     // stays 0; the preset loads only from a later sync_load pulse.
@@ -1582,9 +1630,9 @@ void tb::test_start_retrigger()
     pulse(sl_drv, 2);
     advance(kDocumentedSyncLatency - 2);
     CHECK_EQ("SECONDARY sync_load loads the preset", count_x.read(), 0x500u);
-    CHECK_EQ("SECONDARY sync_load: STATUS RUNNING",
+    CHECK_EQ("SECONDARY sync_load: STATUS RUNNING+SYNCED",
              drv_x.read32(cfg_t::OFF_STATUS),
-             cfg_t::STATUS_MODE | cfg_t::STATUS_RUNNING);
+             cfg_t::STATUS_MODE | cfg_t::STATUS_RUNNING | cfg_t::STATUS_SYNCED);
 
     // While running, a new preset + START must not reload (a PRIMARY would).
     advance();

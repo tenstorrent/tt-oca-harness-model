@@ -244,6 +244,14 @@ public:
             [this](DT &v) { return this->handle_read_FIFO_RDATA(v); },
             FIFO_RDATA.offset);
 
+        memory.register_read_callback(
+            [this](DT &v) { return this->handle_read_BIW_OBS_RDATA(v); },
+            BIW_OBS_RDATA.offset);
+
+        memory.register_read_callback(
+            [this](DT &v) { return this->handle_read_NOISE_OBS_RDATA(v); },
+            NOISE_OBS_RDATA.offset);
+
         // Declare background entropy generation thread.
         SC_THREAD(entropy_generation_thread);
 
@@ -366,6 +374,16 @@ public:
      * @return true on successful pop; false if the FIFO was empty
      */
     bool handle_read_FIFO_RDATA(uint32_t& value) override;
+    bool handle_read_BIW_OBS_RDATA(uint32_t& value);
+    bool handle_read_NOISE_OBS_RDATA(uint32_t& value);
+
+    /// Drive `fifo_access_en_i` (wired from `feat_ctrl_o.entropy_dbg` in SEP, #4355).
+    /// While false: FIFO_RDATA / BIW_OBS_RDATA / NOISE_OBS_RDATA reads return 0
+    /// without popping or setting underflow, FIFO capture is paused (no overflow),
+    /// levels/pointers/held words are preserved, and `entropy_export` (seed stream)
+    /// remains ungated.
+    void set_fifo_access_en(bool en) { m_fifo_access_en = en; }
+    bool get_fifo_access_en() const  { return m_fifo_access_en; }
 
 private:
     std::unique_ptr<entropy_provider_handler> m_entropy_provider;
@@ -531,6 +549,10 @@ private:
 
     /// Mirrors FIFO_CTRL.FIFO_ENABLE (bit 0); updated by handle_write_FIFO_CTRL
     bool m_fifo_enabled;
+
+    /// Mirrors `fifo_access_en_i` (default true for standalone benches; driven by
+    /// `feat_ctrl_o.entropy_dbg` on the SEP platform, #4355).
+    bool m_fifo_access_en = true;
 
     /// Mirrors HEALTH_TEST_CTRL health-test-enable field; updated by callback
     bool m_health_test_enabled;

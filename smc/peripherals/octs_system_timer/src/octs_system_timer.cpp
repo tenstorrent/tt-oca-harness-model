@@ -80,16 +80,24 @@ void octs_system_timer::reset_state()
     preset_hi_          = 0;
     gpio_enable_        = false;
     start_req_          = false;
+    resync_req_         = false;
+    preset_commit_req_  = false;
     credit_expired_max_ = 0;
 
-    enable_         = false;
-    timer_count_    = 0;
-    credit_counter_ = 0;
-    expected_count_ = 0;
-    cur_credits_    = 0;
-    credit_expired_ = 0;
-    pulse_active_   = pulse_state::idle;
-    pulse_counter_  = 0;
+    enable_           = false;
+    timer_count_      = 0;
+    match_preset_     = 0;
+    match_armed_      = false;
+    in_sync_          = false;
+    load_guard_cnt_   = 0;
+    credit_counter_   = 0;
+    expected_count_   = 0;
+    cur_credits_      = 0;
+    credit_expired_   = 0;
+    sync_pulse_       = false;
+    sync_pulse_cnt_   = 0;
+    credit_pulse_     = false;
+    credit_pulse_cnt_ = 0;
 
     sl_flop_ = sl_sync0_ = sl_sync1_ = sl_last_ = false;
     cc_flop_ = cc_sync0_ = cc_sync1_ = cc_last_ = false;
@@ -123,45 +131,76 @@ void octs_system_timer::tick_method()
     const uint8_t cv        = credit_val();
     const uint8_t st        = step();
     const uint8_t pw        = eff_pulse_width();
+    const uint8_t lg        = load_guard();
     const uint64_t preset   = (static_cast<uint64_t>(preset_hi_) << 32) | preset_lo_;
 
-    // START is a singlepulse: visible to the datapath for exactly one cycle.
-    // A secondary has no path from reg_start_i: only a primary loads the
-    // preset and latches enable from that pulse (system_timer_octs_core.sv
-    // `primary_start`).
-    const bool start = start_req_;
-    const bool primary_start = primary && start;
+    // START is a singlepulse: a PRIMARY takes only its first START after reset
+    // (tt-oca-harness #4116); a SECONDARY ignores START.
+    const bool start         = start_req_;
+    const bool resync        = resync_req_;
+    const bool preset_commit = preset_commit_req_;
+    const bool primary_start = primary && start && !enable_;
 
     // Edge-detect pulses are combinational (`q_sync_d & ~q_sync_q`) and are
     // gated off in PRIMARY mode, which ignores its sync inputs.
     const bool sl_pulse = !primary && (sl_sync1_ && !sl_last_);
     const bool cc_pulse = !primary && (cc_sync1_ && !cc_last_);
 
+    // SECONDARY inbound pulse qualification (#4116):
+    // - sync_load accepted only while not already in sync
+    // - credit accepted only outside the load cycle and LOAD_GUARD window
+    const bool sync_load_accept = sl_pulse && !in_sync_;
+    const bool credit_accept    = cc_pulse && !sync_load_accept && (load_guard_cnt_ == 0u);
+
+    const bool in_sync_d = !primary && ((in_sync_ && !resync) || sync_load_accept);
+    uint8_t load_guard_cnt_d = load_guard_cnt_;
+    if (sync_load_accept) {
+        load_guard_cnt_d = lg;
+    } else if (load_guard_cnt_ != 0u) {
+        load_guard_cnt_d = static_cast<uint8_t>(load_guard_cnt_ - 1u);
+    }
+
+    // SECONDARY credit budget and clamped step (#4293):
+    // Limit the last step in a credit window to the credits remaining so
+    // count never overshoots and moves backward on the next credit pulse.
+    const bool    credits_left  = (cur_credits_ < cv);
+    const uint8_t credits_avail = static_cast<uint8_t>(cv - static_cast<uint8_t>(cur_credits_ & 0xFFu));
+    const uint8_t credit_step   = (st < credits_avail) ? st : credits_avail;
+
     // PRIMARY emits a credit pulse when the generator reaches CREDIT_VAL-1.
     const bool credit_gen_pulse =
         primary && enable_ &&
         (credit_counter_ == static_cast<uint8_t>(cv - 1));
 
+    // PRIMARY preset match (#4116): compare count + 1 against the committed
+    // preset copy captured on TIMER_PRESET_HI write, once per commit.
+    const uint64_t match_preset_d = preset_commit ? preset : match_preset_;
+    const bool preset_match =
+        primary && enable_ && match_armed_ && ((timer_count_ + 1u) == match_preset_);
+    const bool match_armed_d =
+        preset_commit || (match_armed_ && !preset_match && !primary_start);
+    const bool sync_load_trigger = primary_start || preset_match;
+
     // ---- Next state ------------------------------------------------------
 
     // `enable` is sticky: only reset clears it. A secondary START does not
-    // set it; sync_load does.
-    const bool enable_d = enable_ || primary_start || sl_pulse;
+    // set it; an accepted sync_load does.
+    const bool enable_d = enable_ || primary_start || sync_load_accept;
 
     // Main counter.
     uint64_t count_d = timer_count_;
-    if (!enable_ && !primary_start && !sl_pulse) {
+    if (!enable_ && !primary_start && !sync_load_accept) {
         count_d = 0;
     } else if (primary) {
-        count_d = primary_start ? preset : (timer_count_ + 1);
+        count_d = primary_start ? preset : (timer_count_ + 1u);
     } else {
-        if (sl_pulse) {
+        if (sync_load_accept) {
             count_d = preset;
-        } else if (cc_pulse) {
+        } else if (credit_accept) {
             // Re-anchor to the PRIMARY's timeline.
             count_d = expected_count_ + cv;
-        } else if (cur_credits_ < cv) {
-            count_d = timer_count_ + st;
+        } else if (credits_left) {
+            count_d = timer_count_ + credit_step;
         }
         // else: budget exhausted -> hold.
     }
@@ -169,7 +208,7 @@ void octs_system_timer::tick_method()
     // PRIMARY credit generator (held at 0 in SECONDARY mode).
     uint8_t credit_counter_d = 0;
     if (primary) {
-        if (!enable_ || primary_start) {
+        if (!enable_) {
             credit_counter_d = 0;
         } else if (credit_counter_ >= static_cast<uint8_t>(cv - 1)) {
             credit_counter_d = 0;
@@ -184,44 +223,51 @@ void octs_system_timer::tick_method()
     uint32_t credit_expired_d = 0;
     if (!primary) {
         expected_d = expected_count_;
-        if (sl_pulse) {
+        // Before the first load there is no count for a credit to advance.
+        if (sync_load_accept) {
             expected_d = preset;
-        } else if (cc_pulse) {
+        } else if (credit_accept && enable_) {
             expected_d = expected_count_ + cv;
         }
 
         cur_credits_d    = cur_credits_;
         credit_expired_d = credit_expired_;
-        if (cc_pulse || sl_pulse) {
+        if (credit_accept || sync_load_accept) {
             // Credits replenished.
             cur_credits_d    = 0;
             credit_expired_d = 0;
-        } else if (cur_credits_ < cv) {
-            // 9-bit accumulator; the RTL slices to 8 bits before adding.
-            cur_credits_d = ((cur_credits_ & 0xFFu) + st) & 0x1FFu;
+        } else if (credits_left) {
+            // 9-bit accumulator; clamped step keeps cur_credits <= CREDIT_VAL.
+            cur_credits_d = ((cur_credits_ & 0xFFu) + credit_step) & 0x1FFu;
         } else {
             // Budget exhausted: count the cycles we are starved for.
             credit_expired_d = credit_expired_ + 1;
         }
     }
 
-    // Pulse-generator FSM.  Note the RTL does not gate the *state* on
-    // is_primary_i — only the outputs — so this is modelled verbatim.
-    pulse_state ps_d = pulse_active_;
-    uint8_t     pc_d = pulse_counter_;
-    if (primary_start && pulse_active_ == pulse_state::idle) {
-        ps_d = pulse_state::sync_load;
-        pc_d = 0;
-    } else if (enable_ && credit_gen_pulse &&
-               pulse_active_ == pulse_state::idle) {
-        ps_d = pulse_state::credit;
-        pc_d = 0;
-    } else if (pulse_active_ != pulse_state::idle &&
-               pulse_counter_ < static_cast<uint8_t>(pw - 1)) {
-        pc_d = static_cast<uint8_t>(pulse_counter_ + 1);
+    // Independent pulse generators for sync-load and credit (#4116).
+    bool    sync_pulse_d     = sync_pulse_;
+    uint8_t sync_pulse_cnt_d = sync_pulse_cnt_;
+    if (!sync_pulse_) {
+        sync_pulse_d     = sync_load_trigger;
+        sync_pulse_cnt_d = 0;
+    } else if (sync_pulse_cnt_ < static_cast<uint8_t>(pw - 1)) {
+        sync_pulse_cnt_d = static_cast<uint8_t>(sync_pulse_cnt_ + 1);
     } else {
-        ps_d = pulse_state::idle;
-        pc_d = 0;
+        sync_pulse_d     = false;
+        sync_pulse_cnt_d = 0;
+    }
+
+    bool    credit_pulse_d     = credit_pulse_;
+    uint8_t credit_pulse_cnt_d = credit_pulse_cnt_;
+    if (!credit_pulse_) {
+        credit_pulse_d     = credit_gen_pulse;
+        credit_pulse_cnt_d = 0;
+    } else if (credit_pulse_cnt_ < static_cast<uint8_t>(pw - 1)) {
+        credit_pulse_cnt_d = static_cast<uint8_t>(credit_pulse_cnt_ + 1);
+    } else {
+        credit_pulse_d     = false;
+        credit_pulse_cnt_d = 0;
     }
 
     // Input synchronizer chain (input flop -> 2FF sync -> edge-detect flop).
@@ -242,12 +288,18 @@ void octs_system_timer::tick_method()
     // ---- Commit ----------------------------------------------------------
     enable_             = enable_d;
     timer_count_        = count_d;
+    match_preset_       = match_preset_d;
+    match_armed_        = match_armed_d;
+    in_sync_            = in_sync_d;
+    load_guard_cnt_     = load_guard_cnt_d;
     credit_counter_     = credit_counter_d;
     expected_count_     = expected_d;
     cur_credits_        = cur_credits_d;
     credit_expired_     = credit_expired_d;
-    pulse_active_       = ps_d;
-    pulse_counter_      = pc_d;
+    sync_pulse_         = sync_pulse_d;
+    sync_pulse_cnt_     = sync_pulse_cnt_d;
+    credit_pulse_       = credit_pulse_d;
+    credit_pulse_cnt_   = credit_pulse_cnt_d;
     sl_flop_            = sl_flop_d;
     sl_sync0_           = sl_sync0_d;
     sl_sync1_           = sl_sync1_d;
@@ -258,7 +310,9 @@ void octs_system_timer::tick_method()
     cc_last_            = cc_last_d;
     credit_expired_max_ = credit_expired_max_d;
 
-    start_req_ = false;  // consume the singlepulse
+    start_req_         = false;  // consume singlepulses
+    resync_req_        = false;
+    preset_commit_req_ = false;
 
     schedule_recompute();
 }
@@ -271,8 +325,8 @@ void octs_system_timer::output_method()
 {
     const bool primary = is_primary_i.read();
 
-    timer_sync_load_o .write(primary && pulse_active_ == pulse_state::sync_load);
-    timer_cnt_credit_o.write(primary && pulse_active_ == pulse_state::credit);
+    timer_sync_load_o .write(primary && sync_pulse_);
+    timer_cnt_credit_o.write(primary && credit_pulse_);
     timer_count_o     .write(timer_count_);
     timer_gpio_enable_o.write(gpio_enable_);
     cur_credits_debug_o .write(cur_credits_);
@@ -300,6 +354,7 @@ bool octs_system_timer::reg_read(uint64_t off, uint32_t& data) const
             // MODE: 0 = PRIMARY, 1 = SECONDARY.
             if (!is_primary_i.read()) v |= cfg_t::STATUS_MODE;
             if (enable_ && timer_count_ > 0) v |= cfg_t::STATUS_RUNNING;
+            if (in_sync_) v |= cfg_t::STATUS_SYNCED;
             data = v;
             return true;
         }
@@ -335,6 +390,10 @@ bool octs_system_timer::reg_write(uint64_t off, uint32_t data)
                 start_req_ = true;
                 SIM_LOG_DEBUG(this, "START written: arming sync_load pulse");
             }
+            if ((data & cfg_t::RESYNC_MASK) != 0) {
+                resync_req_ = true;
+                SIM_LOG_DEBUG(this, "RESYNC written: clearing STATUS.SYNCED");
+            }
             return true;
 
         case cfg_t::OFF_CTRL:
@@ -344,7 +403,10 @@ bool octs_system_timer::reg_write(uint64_t off, uint32_t data)
             return true;
 
         case cfg_t::OFF_TIMER_PRESET_LO: preset_lo_ = data; return true;
-        case cfg_t::OFF_TIMER_PRESET_HI: preset_hi_ = data; return true;
+        case cfg_t::OFF_TIMER_PRESET_HI:
+            preset_hi_ = data;
+            preset_commit_req_ = true;
+            return true;
 
         case cfg_t::OFF_CREDIT_EXPIRED:
             // "To reset the value of this register, write anything to it."
@@ -466,12 +528,12 @@ void octs_system_timer::dump_state(std::ostream& os) const
        << "  credit_counter : " << unsigned(credit_counter_) << "\n"
        << "  credit_expired : " << credit_expired_
        << " (peak " << credit_expired_max_ << ")\n"
-       << "  pulse_active   : "
-       << (pulse_active_ == pulse_state::idle
-               ? "IDLE"
-               : (pulse_active_ == pulse_state::sync_load ? "SYNC_LOAD"
-                                                          : "CREDIT"))
-       << " counter=" << unsigned(pulse_counter_) << "\n"
+       << "  sync_pulse     : " << sync_pulse_
+       << " (cnt=" << unsigned(sync_pulse_cnt_) << ")\n"
+       << "  credit_pulse   : " << credit_pulse_
+       << " (cnt=" << unsigned(credit_pulse_cnt_) << ")\n"
+       << "  in_sync        : " << in_sync_
+       << " load_guard=" << unsigned(load_guard_cnt_) << "\n"
        << "  gpio_enable    : " << gpio_enable_ << "\n";
 }
 

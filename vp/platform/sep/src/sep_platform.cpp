@@ -1276,6 +1276,9 @@ void och_sep_ss::start_of_simulation() {
         // into the eFuse, where it freezes LC_STATE. Storing a flag rather than
         // notifying, so this does not bounce back through the shadow-change callback.
         sep_efuse->set_prod_dbg_active(lc_ctrl->get_prod_dbg_active());
+        // sep_crypto.sv:457 drives entropy_source.fifo_access_en_i from
+        // feat_ctrl_o.entropy_dbg (DBG_1 bit 4, #4355).
+        entropy_src->set_fifo_access_en(lc_ctrl->get_entropy_dbg());
     });
     refresh_lc_inputs();
     sep_efuse->set_shadow_change_callback(refresh_lc_inputs);

@@ -109,7 +109,7 @@ void sep_cpu_ctrl_ip::publish_inbound_window()
 void sep_cpu_ctrl_ip::publish_window_process()
 {
     sep_global_base_addr_o.write(
-        static_cast<uint64_t>(SEP_GLOBAL_BASE_ADDR) & 0x00FF'FFFF'FFFF'FFFFULL);
+        static_cast<uint64_t>(SEP_GLOBAL_BASE_ADDR) & 0x00FF'FFFF'FFFF'F000ULL);
     sep_region_size_o.write(
         static_cast<uint64_t>(SEP_REGION_SIZE) & 0xFFFF'FFFFULL);
 }

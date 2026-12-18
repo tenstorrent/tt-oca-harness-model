@@ -409,8 +409,8 @@
  *
  * The SMC instance is strapped as the timekeeping PRIMARY, so STATUS.MODE
  * reads 0 and CREDIT_EXPIRED stays 0 (it only accumulates on a SECONDARY). */
-#define OCTS_TIMER_START      0x00u  /* rw  START[0], singlepulse; reads as 0  */
-#define OCTS_CTRL             0x04u  /* rw  credit/pulse_width/step; [31:24] rsvd */
+#define OCTS_TIMER_START      0x00u  /* rw  START[0], RESYNC[1], singlepulse; reads as 0 */
+#define OCTS_CTRL             0x04u  /* rw  credit/pulse_width/step/load_guard */
 #define OCTS_STATUS           0x08u  /* ro  MODE[0], RUNNING[4]                */
 #define OCTS_TIMER_PRESET_LO  0x0Cu  /* rw  preset[31:0]                       */
 #define OCTS_TIMER_PRESET_HI  0x10u  /* rw  preset[63:32]                      */
@@ -420,8 +420,8 @@
 #define OCTS_TIMER_GPIO_ENABLE 0x20u /* rw  GPIO_ENABLE[0] -> gpio_enable_o    */
 
 /* CTRL reset value: credit_val=0x0A, pulse_width=0x02, step=0x01. */
-#define OCTS_CTRL_RESET       0x0001020Au
-#define OCTS_CTRL_WMASK       0x00FFFFFFu  /* [31:24] reserved, RAZ/WI        */
+#define OCTS_CTRL_RESET       0x0501020Au
+#define OCTS_CTRL_WMASK       0xFFFFFFFFu  /* [31:24] LOAD_GUARD, RW          */
 #define OCTS_CTRL_CREDIT_VAL(c)  ((c) & 0xFFu)
 #define OCTS_CTRL_PULSE_WIDTH(p) (((p) & 0xFFu) << 8)
 #define OCTS_CTRL_STEP(s)        (((s) & 0xFFu) << 16)

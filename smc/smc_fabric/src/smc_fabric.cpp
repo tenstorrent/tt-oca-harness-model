@@ -108,12 +108,6 @@ void smc_fabric::write_global_base(uint64_t v)
     invalidate_all_dmi();
 }
 
-void smc_fabric::write_region_size(uint64_t v)
-{
-    cfg_.region_size = v;
-    invalidate_all_dmi();
-}
-
 regmodel::Register64& smc_fabric::hang_ctrl(hang_leg leg)
 {
     switch (leg) {
@@ -405,8 +399,6 @@ bool smc_fabric::is_local(uint64_t addr) const
 
 uint32_t smc_fabric::to_local_addr(uint64_t addr) const
 {
-    if (cfg_.region_size == 0)
-        return static_cast<uint32_t>(addr);
     const uint64_t mask = cfg_.region_size - 1u;
     const uint64_t local_base = cfg_.local_base_addr & ~mask;
     return static_cast<uint32_t>(local_base | (addr & mask));
@@ -831,7 +823,7 @@ void smc_fabric::reset_proc()
 // Internal CSR handlers
 // ---------------------------------------------------------------------------
 
-// SMC base config CSRs — LOCAL_BASE (RO), GLOBAL_BASE (RW), REGION_SIZE (RW).
+// SMC base config CSRs — LOCAL_BASE (RO), GLOBAL_BASE (RW), REGION_SIZE (RO, fixed 16 MiB).
 // sub_offset is relative to SMC_BASE_CONFIG_BASE.
 bool smc_fabric::handle_global_csr(tlm::tlm_generic_payload& trans,
                                     uint32_t                  sub_offset)
@@ -883,14 +875,10 @@ bool smc_fabric::handle_global_csr(tlm::tlm_generic_payload& trans,
         return true;
     }
     if (sub_offset == GCSR_REGION_SIZE) {
-        if (trans.is_write()) {
-            uint32_t tmp = static_cast<uint32_t>(cfg_.region_size);
-            write32(tmp);
-            cfg_.region_size = static_cast<uint64_t>(tmp);
-            invalidate_all_dmi();
-        } else {
+        if (trans.is_read())
             read32(static_cast<uint32_t>(cfg_.region_size));
-        }
+        else
+            trans.set_response_status(tlm::TLM_OK_RESPONSE); // RO: ignore write (fixed 16 MiB)
         return true;
     }
 

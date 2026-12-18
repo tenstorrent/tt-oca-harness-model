@@ -982,6 +982,79 @@ void testbench::test_token_matching()
     else
         report_test_fail("LC gating chiplet", "expected error status, got 0x" + std::to_string(val));
 
+    // Even when RMA_CHIPLET_TOKEN matches and bit 1 was burned in this boot (or
+    // written into the shadow register), LC_STATE bit 2 program must still be
+    // refused until bit 1 has been sensed from the fuses (tt-oca-harness #4074).
+    const std::string chip_img = "/tmp/efuse_test_chiplet_order.hex";
+    {
+        std::ofstream out(chip_img);
+        out << "@0\n";
+        for (unsigned int word = 0; word < 256; word++) {
+            uint32_t w = 0;
+            if (word == LC_STATE_WORD)
+                w = efuse_model::lc_state_encode(efuse_model::LC_RAW_PROD);
+            else if (word >= RMA_SIP_TOKEN_WORD0 && word < RMA_SIP_TOKEN_WORD0 + TOKEN_WORDS)
+                w = ZERO_TOKEN_DIGEST[word - RMA_SIP_TOKEN_WORD0];
+            else if (word >= RMA_CHIPLET_TOKEN_WORD0 && word < RMA_CHIPLET_TOKEN_WORD0 + TOKEN_WORDS)
+                w = ZERO_TOKEN_DIGEST[word - RMA_CHIPLET_TOKEN_WORD0];
+            out << std::hex << std::setw(8) << std::setfill('0') << w << "\n";
+        }
+    }
+    m_dut->preload_fuses_from_file(chip_img);
+    for (int i = 0; i < 8; i++) {
+        m_test->register_write_32(sep_efuse::RMA_SIP_TOKEN_I_OFFSET + i * 4, 0);
+        m_test->register_write_32(sep_efuse::RMA_CHIPLET_TOKEN_I_OFFSET + i * 4, 0);
+    }
+    m_test->register_write_32(sep_efuse::TOKEN_EOP_OFFSET, 0x101);
+    wait(1, SC_NS);
+    // Write LC_STATE bit 1 in shadow only (PROD -> RMA_SIP_1) and burn bit 1 in OTP
+    // without re-sensing: bit 2 program must still be refused.
+    m_test->register_write_32(sep_efuse::LC_STATE_OFFSET, efuse_model::LC_RAW_RMA_SIP_1);
+    m_test->register_write_32(sep_efuse::EFUSE_PROGRAM_CTRL_OFFSET,
+                              enable_prog | (1u << 17) | (LC_STATE_BIT + 1u));
+    wait(1, SC_NS);
+    m_test->register_write_32(sep_efuse::EFUSE_PROGRAM_CTRL_OFFSET,
+                              enable_prog | (1u << 17) | (LC_STATE_BIT + 2u));
+    wait(1, SC_NS);
+    m_test->register_read_32(sep_efuse::EFUSE_PROGRAM_CTRL_OFFSET, val);
+    if (val & (1u << 26))
+        report_test_pass("LC_STATE bit 2 refused when bit 1 is not sensed (even with chiplet token match)");
+    else
+        report_test_fail("LC bit 2 order", "expected error status, got 0x" + std::to_string(val));
+
+    // Re-sense an image with LC_STATE bit 1 set in the fuses (RMA_SIP_1 = 0x3 -> encoded 0xC3):
+    // now bit 2 program with matching chiplet token must succeed.
+    {
+        std::ofstream out(chip_img);
+        out << "@0\n";
+        for (unsigned int word = 0; word < 256; word++) {
+            uint32_t w = 0;
+            if (word == LC_STATE_WORD)
+                w = efuse_model::lc_state_encode(efuse_model::LC_RAW_RMA_SIP_1);
+            else if (word >= RMA_CHIPLET_TOKEN_WORD0 && word < RMA_CHIPLET_TOKEN_WORD0 + TOKEN_WORDS)
+                w = ZERO_TOKEN_DIGEST[word - RMA_CHIPLET_TOKEN_WORD0];
+            out << std::hex << std::setw(8) << std::setfill('0') << w << "\n";
+        }
+    }
+    m_dut->preload_fuses_from_file(chip_img);
+    std::remove(chip_img.c_str());
+    m_test->register_write_32(sep_efuse::TOKEN_EOP_OFFSET, 0x100);
+    wait(1, SC_NS);
+    m_test->register_write_32(sep_efuse::EFUSE_PROGRAM_CTRL_OFFSET,
+                              enable_prog | (1u << 17) | (LC_STATE_BIT + 2u));
+    wait(1, SC_NS);
+    m_test->register_read_32(sep_efuse::EFUSE_PROGRAM_CTRL_OFFSET, val);
+    if ((val & (1u << 25)) && !(val & (1u << 26)))
+        report_test_pass("LC_STATE bit 2 accepted once bit 1 is sensed and chiplet token matches");
+    else
+        report_test_fail("LC bit 2 sensed", "expected done + no error, got 0x" + std::to_string(val));
+
+    // Leave RMA_CHIPLET_TOKEN_MATCH unmatched for subsequent tests (Test 24).
+    m_test->register_write_32(sep_efuse::RMA_CHIPLET_TOKEN_I_OFFSET, 1u);
+    m_test->register_write_32(sep_efuse::TOKEN_EOP_OFFSET, 0x100);
+    wait(1, SC_NS);
+    m_test->register_write_32(sep_efuse::RMA_CHIPLET_TOKEN_I_OFFSET, 0u);
+
     m_test->register_write_32(sep_efuse::EFUSE_INTERFACE_CTRL_STATUS_OFFSET,
                               (1u << 8) | (1u << 9) | (1u << 10));
     wait(1, SC_NS);

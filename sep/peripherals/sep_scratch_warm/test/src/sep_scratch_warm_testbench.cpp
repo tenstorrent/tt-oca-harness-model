@@ -316,38 +316,46 @@ class testbench : public sc_module
     // -----------------------------------------------------------------------
     void test_reset_sensitivity()
     {
-        // Held low: writes must not survive, because reset keeps re-clearing.
+        // Park a non-zero value first so we can verify reset clears it and
+        // reads while reset is held return SLVERR + 0.
+        write64(scratch_offset(0), 0x12345678ULL);
+
+        // Held low: writes and reads must answer SLVERR (TLM_GENERIC_ERROR_RESPONSE)
+        // with read data 0, and writes must not mutate storage (tt-oca-harness #4276).
         rst_n_sig.write(false);
         wait(1, sc_core::SC_NS);
 
-        write64(scratch_offset(0), 0xA5A5A5A5ULL);
-        // The write lands in storage; the next edge-triggered reset pass is
-        // what must remove it. Toggling low->low does not re-trigger, so drive
-        // a real edge pair to represent "reset is still asserted downstream".
+        const auto wr_rst = simtlm::write_word<uint64_t>(
+            m_test.initiator_socket, scratch_offset(0), 0xA5A5A5A5ULL);
+        check(wr_rst.status == tlm::TLM_GENERIC_ERROR_RESPONSE,
+              "FUNC-SCRATCHWARM-007a: write while warm reset is held answers SLVERR");
+
+        uint64_t rd_val = 0xDEADBEEFULL;
+        const auto rd_rst = simtlm::read_word_observed<uint64_t>(
+            m_test.initiator_socket, scratch_offset(0), rd_val);
+        check(rd_rst.status == tlm::TLM_GENERIC_ERROR_RESPONSE && rd_val == 0,
+              "FUNC-SCRATCHWARM-007b: read while warm reset is held answers SLVERR with data 0");
+
+        // Release reset and confirm the bank is clear and normal access resumes.
         rst_n_sig.write(true);
         wait(1, sc_core::SC_NS);
-        rst_n_sig.write(false);
-        wait(1, sc_core::SC_NS);
-
         check(read64(scratch_offset(0)) == 0,
-              "FUNC-SCRATCHWARM-007a: a write while reset is asserted does not survive");
+              "FUNC-SCRATCHWARM-007c: write refused during reset did not land");
 
         // Repeated assertion with no intervening traffic must stay clear and
         // must not fault.
-        rst_n_sig.write(true);
-        wait(1, sc_core::SC_NS);
         rst_n_sig.write(false);
         wait(1, sc_core::SC_NS);
         rst_n_sig.write(true);
         wait(1, sc_core::SC_NS);
         check(read64(scratch_offset(0)) == 0,
-              "FUNC-SCRATCHWARM-007b: repeated reset assertions leave the bank clear");
+              "FUNC-SCRATCHWARM-007d: repeated reset assertions leave the bank clear");
 
         // Leave the DUT out of reset for whatever runs next.
         bool all_clear = true;
         for (unsigned i = 0; i < NUM_SCRATCH; ++i)
             if (read64(scratch_offset(i)) != 0) all_clear = false;
-        check(all_clear, "FUNC-SCRATCHWARM-007c: every entry is clear after the reset sequence");
+        check(all_clear, "FUNC-SCRATCHWARM-007e: every entry is clear after the reset sequence");
     }
 
     // -----------------------------------------------------------------------

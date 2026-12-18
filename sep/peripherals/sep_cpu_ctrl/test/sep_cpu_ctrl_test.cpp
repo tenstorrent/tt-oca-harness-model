@@ -247,12 +247,16 @@ SC_MODULE(Tb) {
         std::cout << "[PASS] T8: TIMEOUT_COUNT_DMA 48-bit mask\n";
 
         // ------------------------------------------------------------------
-        // T9: SEP_GLOBAL_BASE_ADDR 56-bit mask
+        // T9: SEP_GLOBAL_BASE_ADDR and SEP_LOCAL_BASE_ADDR [55:12] mask (4 KiB granular)
         // ------------------------------------------------------------------
         do_write(0x0C0, 0xFFFFFFFFFFFFFFFFULL);
         v = do_read(0x0C0);
-        assert(v == 0x00FFFFFFFFFFFFFFULL);
-        std::cout << "[PASS] T9: SEP_GLOBAL_BASE_ADDR 56-bit mask\n";
+        assert(v == 0x00FFFFFFFFFFF000ULL);
+        do_write(0x0C8, 0xD0001FFFULL);
+        v = do_read(0x0C8);
+        assert(v == 0x00000000D0001000ULL);
+        do_write(0x0C8, 0xD0000000ULL);
+        std::cout << "[PASS] T9: SEP_GLOBAL_BASE_ADDR and SEP_LOCAL_BASE_ADDR [55:12] 4 KiB mask\n";
 
         // ------------------------------------------------------------------
         // T10: Fuse sense status from hwif_in (boot-critical)
@@ -339,7 +343,7 @@ SC_MODULE(Tb) {
         do_write(0x0D0, 0xFFFF'FFFF'FFFF'FFFFULL);
         wait(sc_core::SC_ZERO_TIME);
         wait(sc_core::SC_ZERO_TIME);
-        assert(global_base_sig.read() == 0x00FF'FFFF'FFFF'FFFFULL); // [55:0]
+        assert(global_base_sig.read() == 0x00FF'FFFF'FFFF'F000ULL); // [55:12]
         assert(region_size_sig.read() == 0x0100'0000ULL);
         std::cout << "[PASS] T14: SEP_GLOBAL_BASE_ADDR drives its export with reserved bits masked; SEP_REGION_SIZE ignores writes\n";
 
@@ -349,7 +353,7 @@ SC_MODULE(Tb) {
         dut.SEP_GLOBAL_BASE_ADDR = 0x4000'0000ULL;
         dut.SEP_REGION_SIZE      = 0x0800'0000ULL;
         wait(sc_core::SC_ZERO_TIME);
-        assert(global_base_sig.read() == 0x00FF'FFFF'FFFF'FFFFULL); // still stale
+        assert(global_base_sig.read() == 0x00FF'FFFF'FFFF'F000ULL); // still stale
         dut.publish_inbound_window();
         wait(sc_core::SC_ZERO_TIME);
         wait(sc_core::SC_ZERO_TIME); // notify(SC_ZERO_TIME) + signal update
