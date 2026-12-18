@@ -237,7 +237,7 @@ struct i2c_controller_cfg {
 
     // ---- Field masks (union of defined field bits, from i2c.rdl) --------
     static constexpr uint32_t SMBUS_CTRL_MASK      = 0x00000011u; ///< SMBSUS[0], SMBALERT[4]
-    static constexpr uint32_t CTRL_MASK            = 0x000000FFu; ///< [7:0]
+    static constexpr uint32_t CTRL_MASK            = 0x000001FFu; ///< [8:0]
     static constexpr uint32_t FIFO_CONFIG_MASK     = 0x0FFF0FFFu; ///< [11:0] | [27:16]
     static constexpr uint32_t OVRD_MASK            = 0x00000007u; ///< [2:0]
     static constexpr uint32_t TIMING0_MASK         = 0x1FFF1FFFu; ///< THIGH[12:0]|TLOW[28:16]
@@ -303,6 +303,7 @@ constexpr unsigned ACK_CTRL_EN                = 4;
 constexpr unsigned MULTI_CONTROLLER_MONITOR_EN = 5;
 constexpr unsigned TX_STRETCH_CTRL_EN         = 6;
 constexpr unsigned ACQ_START_STOP_EN          = 7;
+constexpr unsigned RX_FULL_DROP_EN            = 8;
 } // namespace i2c_ctrl
 
 // ---------------------------------------------------------------------------
@@ -562,8 +563,12 @@ private:
 
     std::deque<fmt_entry> fmt_; ///< Controller TX (FMT) FIFO.
     std::deque<uint8_t>   rx_;  ///< Controller RX FIFO.
+    std::deque<uint8_t>   rx_held_; ///< Read bytes held while RX FIFO full (RX_FULL_DROP_EN=0).
+    bool                  rx_held_stop_ = false; ///< Pending STOP after held read drains.
     std::deque<uint8_t>   tx_;  ///< Target TX FIFO.
     std::deque<acq_entry> acq_; ///< Target RX (ACQ) FIFO.
+
+    void flush_rx_held();
 
     i2c_bus_model_fn bus_model_; ///< Controller-Mode remote-target emulator.
 

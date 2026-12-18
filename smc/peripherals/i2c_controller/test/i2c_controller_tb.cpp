@@ -82,7 +82,8 @@ constexpr uint64_t CONTROLLER_EVENTS = 0x78, TARGET_EVENTS = 0x7C, SMBUS_STATUS 
 constexpr uint32_t F_START = 1u << 8, F_STOP = 1u << 9, F_READB = 1u << 10,
                    F_NAKOK = 1u << 12;
 // CTRL bits.
-constexpr uint32_t C_ENABLEHOST = 1u << 0, C_ENABLETARGET = 1u << 1;
+constexpr uint32_t C_ENABLEHOST = 1u << 0, C_ENABLETARGET = 1u << 1,
+                   C_RX_FULL_DROP_EN = 1u << 8;
 // INTR bits.
 constexpr uint32_t I_FMT_THRESHOLD = 1u << 0, I_RX_THRESHOLD = 1u << 1,
                    I_ACQ_THRESHOLD = 1u << 2, I_RX_OVERFLOW = 1u << 3,
@@ -368,7 +369,7 @@ void tb::run()
     // 2. Plain register R/W with field masking.
     // ----------------------------------------------------------------------
     drv.write32(CTRL, 0xFFFFFFFF);
-    EXPECT_EQ(0x000000FFu, drv.read32(CTRL));       // CTRL[7:0]
+    EXPECT_EQ(0x000001FFu, drv.read32(CTRL));       // CTRL[8:0] (incl. RX_FULL_DROP_EN)
     drv.write32(OVRD, 0xFFFFFFFF);
     EXPECT_EQ(0x00000007u, drv.read32(OVRD));       // OVRD[2:0]
     drv.write32(TIMING0, 0xFFFFFFFF);
@@ -437,19 +438,90 @@ void tb::run()
     std::cout << "  [PASS] controller write-then-read (slave_mem)\n";
 
     // ----------------------------------------------------------------------
-    // 4b. RX FIFO overflow (read more bytes than the 8-deep RX FIFO holds).
+    // 4b. RX FIFO full hold (CTRL.RX_FULL_DROP_EN=0) vs drop (=1) (#4273).
     // ----------------------------------------------------------------------
+    // Default (RX_FULL_DROP_EN=0): holds SCL low until RX FIFO has space;
+    // no byte is lost and RX_OVERFLOW is not asserted.
     pulse_reset();
     drv.write32(CTRL, C_ENABLEHOST);
     slave_will_ack = true;
-    seed_slave(0x20, std::vector<uint8_t>(10, 0x5A)); // 10 bytes in slave memory
+    {
+        std::vector<uint8_t> ten{0x10, 0x11, 0x12, 0x13, 0x14,
+                                 0x15, 0x16, 0x17, 0x18, 0x19};
+        seed_slave(0x20, ten);
+        drv.write32(FDATA, (uint32_t(0x20 << 1) | 1u) | F_START);
+        drv.write32(FDATA, 10u | F_READB | F_STOP);
+        step();
+        EXPECT_EQ(8u, dut.dbg_rx_count());
+        EXPECT_EQ(8u, (drv.read32(HOST_FIFO_STATUS) >> 16) & 0xFFFu);
+        EXPECT_EQ(0u, drv.read32(STATUS) & (1u << 3)); // HOSTIDLE=0 while holding
+        EXPECT_EQ(0u, drv.read32(INTR_STATE) & I_RX_OVERFLOW);
+        EXPECT_EQ(0u, drv.read32(INTR_STATE) & I_CMD_COMPLETE);
+        // Draining RDATA pulls the 2 held bytes in without loss.
+        for (unsigned i = 0; i < 10; ++i)
+            EXPECT_EQ(ten[i], static_cast<uint8_t>(drv.read32(RDATA)));
+        EXPECT_EQ(0u, dut.dbg_rx_count());
+        EXPECT_TRUE((drv.read32(STATUS) & (1u << 3)) != 0);     // HOSTIDLE=1
+        EXPECT_TRUE((drv.read32(INTR_STATE) & I_CMD_COMPLETE) != 0);
+        EXPECT_EQ(0u, drv.read32(INTR_STATE) & I_RX_OVERFLOW);
+    }
+
+    // With RX_FULL_DROP_EN=1: drops overflow bytes and raises RX_OVERFLOW.
+    pulse_reset();
+    drv.write32(CTRL, C_ENABLEHOST | C_RX_FULL_DROP_EN);
+    slave_will_ack = true;
+    seed_slave(0x20, std::vector<uint8_t>(10, 0x5A));
     drv.write32(FDATA, (uint32_t(0x20 << 1) | 1u) | F_START);
     drv.write32(FDATA, 10u | F_READB | F_STOP);
     step();
     EXPECT_EQ(8u, dut.dbg_rx_count());              // clamped to depth
     EXPECT_EQ(8u, (drv.read32(HOST_FIFO_STATUS) >> 16) & 0xFFFu);
     EXPECT_TRUE((drv.read32(INTR_STATE) & I_RX_OVERFLOW) != 0);
-    std::cout << "  [PASS] RX FIFO overflow\n";
+    EXPECT_TRUE((drv.read32(INTR_STATE) & I_CMD_COMPLETE) != 0);
+
+    // Clearing ENABLEHOST during an RX hold drops the held bytes and raises RX_OVERFLOW.
+    pulse_reset();
+    drv.write32(CTRL, C_ENABLEHOST);
+    slave_will_ack = true;
+    seed_slave(0x20, std::vector<uint8_t>(10, 0x6B));
+    drv.write32(FDATA, (uint32_t(0x20 << 1) | 1u) | F_START);
+    drv.write32(FDATA, 10u | F_READB | F_STOP);
+    step();
+    EXPECT_EQ(0u, drv.read32(INTR_STATE) & I_RX_OVERFLOW);
+    drv.write32(CTRL, 0u); // clear ENABLEHOST
+    EXPECT_TRUE((drv.read32(INTR_STATE) & I_RX_OVERFLOW) != 0);
+    EXPECT_EQ(0u, drv.read32(INTR_STATE) & I_CMD_COMPLETE);
+    EXPECT_TRUE((drv.read32(STATUS) & (1u << 3)) != 0); // HOSTIDLE=1
+
+    // Setting RX_FULL_DROP_EN=1 mid-hold drops held bytes and completes STOP.
+    pulse_reset();
+    drv.write32(CTRL, C_ENABLEHOST);
+    slave_will_ack = true;
+    seed_slave(0x20, std::vector<uint8_t>(10, 0x7C));
+    drv.write32(FDATA, (uint32_t(0x20 << 1) | 1u) | F_START);
+    drv.write32(FDATA, 10u | F_READB | F_STOP);
+    step();
+    drv.write32(CTRL, C_ENABLEHOST | C_RX_FULL_DROP_EN);
+    EXPECT_TRUE((drv.read32(INTR_STATE) & I_RX_OVERFLOW) != 0);
+    EXPECT_TRUE((drv.read32(INTR_STATE) & I_CMD_COMPLETE) != 0);
+
+    // Queued subsequent START segment resumes once RX hold drains.
+    pulse_reset();
+    drv.write32(CTRL, C_ENABLEHOST);
+    slave_will_ack = true; bus_calls = 0;
+    seed_slave(0x20, std::vector<uint8_t>(10, 0x8D));
+    drv.write32(FDATA, (uint32_t(0x20 << 1) | 1u) | F_START);
+    drv.write32(FDATA, 10u | F_READB); // no STOP -> repeated START follows
+    drv.write32(FDATA, uint32_t(0x21 << 1) | F_START);
+    drv.write32(FDATA, 0xEEu | F_STOP);
+    step();
+    EXPECT_EQ(1u, bus_calls); // second segment held back until RX drains
+    drv.write32(FIFO_CTRL, 1u << 0); // RXRST frees RX FIFO -> pulls 2 held bytes & schedules next FMT
+    step();
+    EXPECT_EQ(2u, bus_calls);
+    EXPECT_EQ(2u, dut.dbg_rx_count());
+    EXPECT_EQ(0xEEu, slave_mem[0x21][0]);
+    std::cout << "  [PASS] RX FIFO full hold / RX_FULL_DROP_EN\n";
 
     // 4c. Trailing open segment (no STOP) still executes in this LT model.
     pulse_reset();
@@ -939,7 +1011,7 @@ void tb::run()
                             std::vector<uint8_t> cb_bytes,
                             unsigned expect_rx, bool expect_ovf) {
             pulse_reset();
-            drv.write32(CTRL, C_ENABLEHOST);
+            drv.write32(CTRL, C_ENABLEHOST | (expect_ovf ? C_RX_FULL_DROP_EN : 0u));
             slave_will_ack = true; bus_calls = 0;
             read_override = [cb_bytes](const smc::i2c_xfer&) { return cb_bytes; };
             drv.write32(FDATA, (uint32_t(0x10 << 1) | 1u) | F_START);

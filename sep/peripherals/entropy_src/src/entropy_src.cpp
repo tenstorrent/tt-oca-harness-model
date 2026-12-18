@@ -78,33 +78,47 @@ bool entropy_src_ip::entropy_provider_handler::get_seed_384(
     uint8_t seed[48], bool& fips_compliant)
 {
     fips_compliant = false;
-    // FIFO_CTRL.ENABLE gates entropy *generation*, not draining: a disabled
-    // FIFO keeps its contents readable (see handle_write_FIFO_CTRL), and the
-    // software path handle_read_FIFO_RDATA pops regardless of the enable. The
-    // export deliberately matches that, so CSRNG and software see one FIFO
-    // with one set of rules.
     if (seed == nullptr || owner_.m_hw_reset_in_progress) {
         return false;
     }
-    if (owner_.m_fifo.size() < 12u) {
-        return false;
-    }
-    for (unsigned i = 0; i < 12; ++i) {
-        // handle_read_FIFO_RDATA() reports underflow via INTR_STATUS and
-        // returns true on every path, so its result says nothing here. Re-check
-        // the real invariant instead: never assemble a seed out of zero words
-        // that would then be handed to CSRNG as FIPS entropy.
-        if (owner_.m_fifo.empty()) { // LCOV_EXCL_BR_LINE — size checked above
-            return false;            // LCOV_EXCL_LINE
+    if (owner_.m_fifo_access_en) {
+        // FIFO_CTRL.ENABLE gates entropy *generation*, not draining: a disabled
+        // FIFO keeps its contents readable (see handle_write_FIFO_CTRL), and the
+        // software path handle_read_FIFO_RDATA pops regardless of the enable. The
+        // export deliberately matches that, so CSRNG and software see one FIFO
+        // with one set of rules.
+        if (owner_.m_fifo.size() < 12u) {
+            return false;
         }
-        uint32_t word = 0;
-        owner_.handle_read_FIFO_RDATA(word);
-        seed[i * 4 + 0] = static_cast<uint8_t>(word);
-        seed[i * 4 + 1] = static_cast<uint8_t>(word >> 8);
-        seed[i * 4 + 2] = static_cast<uint8_t>(word >> 16);
-        seed[i * 4 + 3] = static_cast<uint8_t>(word >> 24);
+        for (unsigned i = 0; i < 12; ++i) {
+            // handle_read_FIFO_RDATA() reports underflow via INTR_STATUS and
+            // returns true on every path, so its result says nothing here. Re-check
+            // the real invariant instead: never assemble a seed out of zero words
+            // that would then be handed to CSRNG as FIPS entropy.
+            if (owner_.m_fifo.empty()) { // LCOV_EXCL_BR_LINE — size checked above
+                return false;            // LCOV_EXCL_LINE
+            }
+            uint32_t word = 0;
+            owner_.handle_read_FIFO_RDATA(word);
+            seed[i * 4 + 0] = static_cast<uint8_t>(word);
+            seed[i * 4 + 1] = static_cast<uint8_t>(word >> 8);
+            seed[i * 4 + 2] = static_cast<uint8_t>(word >> 16);
+            seed[i * 4 + 3] = static_cast<uint8_t>(word >> 24);
+        }
+    } else {
+        // #4355: fifo_access_en_i gates the three software-readable FIFOs only;
+        // entropy_stream_data_o is NOT gated, so CSRNG continues to be seeded
+        // while m_fifo levels, pointers and held words remain undisturbed.
+        if (RAND_bytes(seed, 48) != 1) { // LCOV_EXCL_BR_LINE
+            return false;                // LCOV_EXCL_LINE
+        }
     }
-    if (owner_.m_health_test_enabled) {
+    // #4241: Hold the 32-bit health test off while CTRL.BYPASS_ENTROPY_COMPRESSOR
+    // is set so stopped-clock counts do not raise spurious health failures.
+    const bool compressor_bypass =
+        static_cast<uint32_t>(owner_.CTRL.BYPASS_ENTROPY_COMPRESSOR) != 0u;
+    const bool ht_active = owner_.m_health_test_enabled && !compressor_bypass;
+    if (ht_active) {
         const uint32_t limit =
             static_cast<uint32_t>(owner_.HEALTH_TEST_CTRL.REPETITION_LIMIT);
         uint32_t run = 1;
@@ -124,7 +138,7 @@ bool entropy_src_ip::entropy_provider_handler::get_seed_384(
             return false;
         }
     }
-    fips_compliant = owner_.m_health_test_enabled;
+    fips_compliant = ht_active;
     return true;
 }
 
@@ -607,6 +621,14 @@ void entropy_src_ip::update_boot_phase_done()
  ******************************************************************************/
 bool entropy_src_ip::handle_read_FIFO_RDATA(uint32_t& value)
 {
+    if (!m_fifo_access_en)
+    {
+        // #4355: fifo_access_en_i low refuses reads without popping or setting
+        // FIFO_UNDERFLOW; levels, pointers, and held words are preserved.
+        value = 0u;
+        return true;
+    }
+
     if (m_fifo.empty())
     {
         value = 0u;
@@ -639,6 +661,18 @@ bool entropy_src_ip::handle_read_FIFO_RDATA(uint32_t& value)
         << " fifo_depth=" << std::dec << m_fifo.size()
         << " rptr=" << static_cast<unsigned>(m_rptr);
 
+    return true;
+}
+
+bool entropy_src_ip::handle_read_BIW_OBS_RDATA(uint32_t& value)
+{
+    value = m_fifo_access_en ? static_cast<uint32_t>(BIW_OBS_RDATA) : 0u;
+    return true;
+}
+
+bool entropy_src_ip::handle_read_NOISE_OBS_RDATA(uint32_t& value)
+{
+    value = m_fifo_access_en ? static_cast<uint32_t>(NOISE_OBS_RDATA) : 0u;
     return true;
 }
 
@@ -877,7 +911,7 @@ void entropy_src_ip::entropy_generation_thread()
         // ---------------------------------------------------------------------
 
         // --- Action A: FIFO fill / overflow detection -----------------------
-        if (m_fifo_enabled)
+        if (m_fifo_enabled && m_fifo_access_en)
         {
             if (m_fifo.size() < FIFO_DEPTH)
             {

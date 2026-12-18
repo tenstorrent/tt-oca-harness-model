@@ -406,6 +406,7 @@ private:
     uint32_t m_locks_hi_val;
     uint32_t m_locks_spare_val;
     uint32_t m_lc_state_val;
+    bool     m_sensed_rma_sip = false;
     uint32_t m_sip_dis_lo_val;
     uint32_t m_sip_dis_hi_val;
     uint32_t m_sys_dis_lo_val;

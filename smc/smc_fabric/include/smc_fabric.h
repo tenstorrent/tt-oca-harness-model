@@ -135,7 +135,6 @@ public:
     uint64_t read_global_base() const { return cfg_.global_base_addr; }
     uint64_t read_region_size() const { return cfg_.region_size;      }
     void     write_global_base(uint64_t v);
-    void     write_region_size(uint64_t v);
 
     // Remap region descriptor (shared by the alias-remap and output-remap
     // tables; each bank uses the subset of fields its RDL defines).
@@ -415,7 +414,7 @@ private:
     // smc_base_config.rdl offsets within SMC_BASE_CONFIG_BASE.
     //   GLOBAL_BASE  0xC001_0000 (RW, default 0x4000_0000)
     //   LOCAL_BASE   0xC001_0008 (RO, default 0xC000_0000)
-    //   REGION_SIZE  0xC001_0010 (RW, default 0x0100_0000)
+    //   REGION_SIZE  0xC001_0010 (RO, fixed 0x0100_0000 = 16 MiB)
     static constexpr uint32_t GCSR_GLOBAL_BASE = 0x00u;
     static constexpr uint32_t GCSR_LOCAL_BASE  = 0x08u;
     static constexpr uint32_t GCSR_REGION_SIZE = 0x10u;

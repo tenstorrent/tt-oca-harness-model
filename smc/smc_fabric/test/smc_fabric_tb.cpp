@@ -1013,9 +1013,11 @@ struct tb : sc_core::sc_module {
         EXPECT_EQ(0x5000'0000ULL, dut.read_global_base());
         EXPECT_EQ(0x5000'0000u, d_mmio.read32(A_GBASE));
 
-        dut.write_region_size(0x0300'0000ULL);
-        EXPECT_EQ(0x0300'0000ULL, dut.read_region_size());
-        EXPECT_EQ(0x0300'0000u, d_mmio.read32(A_RSIZE));
+        EXPECT_EQ(0x0100'0000ULL, dut.read_region_size());
+        EXPECT_EQ(0x0100'0000u, d_mmio.read32(A_RSIZE));  // RO fixed 16 MiB
+        d_mmio.write32(A_RSIZE, 0x0300'0000u);            // ignored write
+        EXPECT_EQ(0x0100'0000ULL, dut.read_region_size());
+        EXPECT_EQ(0x0100'0000u, d_mmio.read32(A_RSIZE));
 
         EXPECT_EQ(0xC000'0000u, d_mmio.read32(A_LBASE));  // RO LOCAL_BASE
         d_mmio.write32(A_LBASE, 0xDEAD'BEEFu);            // ignored write
@@ -1424,34 +1426,36 @@ struct tb : sc_core::sc_module {
         std::cout << "  [PASS] DMI denied on all internal masters\n";
 
         // ----------------------------------------------------------------
-        // 24. Dynamic REGION_SIZE controls membership and local mask.
+        // 24. REGION_SIZE is read-only at 16 MiB (writes ignored; aperture fixed).
         // ----------------------------------------------------------------
         pulse_reset();
         d_mmio.write32(A_RSIZE, 0x0400'0000u);
+        EXPECT_EQ(0x0100'0000u, d_mmio.read32(A_RSIZE));
         {
-            const unsigned h = p_periph.hits;
-            d_mmio.xfer(tlm::TLM_READ_COMMAND, A_PERIPH_EXT, &scratch);
-            EXPECT_EQ(h + 1u, p_periph.hits);
-            EXPECT_EQ(A_PERIPH_EXT, p_periph.last_addr);
+            // Above fixed 16 MiB aperture (e.g., 0xC200_0000): stays outbound
+            // (write to REGION_SIZE cannot widen the local window).
+            const unsigned h = p_out.hits;
+            d_mmio.xfer(tlm::TLM_READ_COMMAND, 0xC200'0000ULL, &scratch);
+            EXPECT_EQ(h + 1u, p_out.hits);
         }
         d_mmio.write32(A_RSIZE, 0x1000u);
+        EXPECT_EQ(0x0100'0000u, d_mmio.read32(A_RSIZE));
         {
-            const unsigned h = p_out.hits;
+            // Inside fixed 16 MiB aperture: stays local (cannot shrink).
+            const unsigned h = p_periph.hits;
             d_mmio.xfer(tlm::TLM_READ_COMMAND, A_PERIPH_MAIN, &scratch);
-            EXPECT_EQ(h + 1u, p_out.hits);
-            EXPECT_EQ(A_PERIPH_MAIN, p_out.last_addr);
+            EXPECT_EQ(h + 1u, p_periph.hits);
+            EXPECT_EQ(A_PERIPH_MAIN, p_periph.last_addr);
         }
-        // A deliberately undersized aperture makes its own CSR unreachable;
-        // use the labeled test API to restore it before the next frontdoor case.
-        dut.write_region_size(0x0100'0000u);
         d_mmio.write32(A_RSIZE, 0u);
+        EXPECT_EQ(0x0100'0000u, d_mmio.read32(A_RSIZE));
         {
-            const unsigned h = p_out.hits;
+            // Zero write ignored: SPM remains local.
+            const unsigned h = p_front.hits;
             d_mmio.xfer(tlm::TLM_READ_COMMAND, A_SPM, &scratch);
-            EXPECT_EQ(h + 1u, p_out.hits);
+            EXPECT_EQ(h + 1u, p_front.hits);
         }
-        dut.write_region_size(0x0100'0000u);
-        std::cout << "  [PASS] dynamic REGION_SIZE routing\n";
+        std::cout << "  [PASS] fixed RO 16 MiB REGION_SIZE routing\n";
 
         // ----------------------------------------------------------------
         // 25. RDL-faithful base-config storage and irq_test gating.

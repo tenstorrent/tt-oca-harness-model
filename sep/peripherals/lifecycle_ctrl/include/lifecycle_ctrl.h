@@ -96,7 +96,13 @@ public:
      * routes it to the inbound filter's `filter_skip_i`, which bypasses all match and
      * permission checking.
      */
+    /// `feat_ctrl_o.sep_debug`, bit 0 of the vector (DBG_1[0]).
     bool get_sep_debug() const { return (get_feat_ctrl() & 0x1u) != 0; }
+
+    /// `feat_ctrl_o.entropy_dbg`, bit 4 of the vector (DBG_1[4], #4355).
+    /// Drives `entropy_source.fifo_access_en_i` in SEP.
+    static constexpr uint64_t FEAT_ENTROPY_DBG_MASK = (1ULL << 4);
+    bool get_entropy_dbg() const { return (get_feat_ctrl() & FEAT_ENTROPY_DBG_MASK) != 0; }
 
     /**
      * @brief `prod_dbg_active_o`, the OR of the two demote bits.

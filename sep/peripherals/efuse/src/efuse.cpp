@@ -675,6 +675,10 @@ void efuse_model::sense_fuses_into_shadows()
     LOCKS_HI    = m_locks_hi_val;
     LOCKS_SPARE = m_locks_spare_val;
     m_lc_state_val            = memory.memory_block[LC_STATE.offset];
+    // Sensed LC_STATE bit 1 as differential pair {bit5, bit1} == 2'b01 (tt-oca-harness #4074).
+    // Loaded only on sense/preload; shadow writes and transient RMA do not change it.
+    m_sensed_rma_sip = ((m_lc_state_val & (1u << 1)) != 0u) &&
+                       ((m_lc_state_val & (1u << 5)) == 0u);
     m_sip_dis_lo_val          = memory.memory_block[SIP_DIS_LO.offset];
     m_sip_dis_hi_val          = memory.memory_block[SIP_DIS_HI.offset];
     m_sys_dis_lo_val          = memory.memory_block[SYS_DIS_LO.offset];
@@ -1043,7 +1047,10 @@ bool efuse_model::handle_write_EFUSE_PROGRAM_CTRL(uint32_t value)
             // so possession of the token is what authorises the lifecycle transition.
             error = true;
         } else if (bit_addr == LC_STATE_BIT_POSITION + 2
-                   && static_cast<uint32_t>(RMA_CHIPLET_TOKEN_MATCH) != TOKEN_MATCH) {
+                   && (static_cast<uint32_t>(RMA_CHIPLET_TOKEN_MATCH) != TOKEN_MATCH
+                       || !m_sensed_rma_sip)) {
+            // The chiplet token bit also requires LC_STATE bit 1 to have been sensed
+            // from the fuses (not just written to the shadow or burned in the same boot).
             error = true;
         } else {
             fuse_program_bit(bit_addr);

@@ -583,8 +583,8 @@ class SEP_GLOBAL_BASE_ADDR_type : public regmodel::Reg<N>
     using typename regmodel::Reg<N>::memory_type;
     typedef typename regmodel::Word<N>::wordtype DT;
     SEP_GLOBAL_BASE_ADDR_type(std::string reg_name, memory_type &memory, unsigned int offset):
-      regmodel::Reg<N>(reg_name, memory, offset, 0xffffffffffffff, 0xffffffffffffff, 0),
-      addr(reg_name + ".addr", *this, 0, 56), 
+      regmodel::Reg<N>(reg_name, memory, offset, 0xfffffffffff000ULL, 0xfffffffffff000ULL, 0),
+      addr(reg_name + ".addr", *this, 12, 44), 
       Reserved0(reg_name + ".Reserved0", *this, 56, 8)
     {
       this->set_read_write_restrictions(memory);
@@ -612,8 +612,8 @@ class SEP_LOCAL_BASE_ADDR_type : public regmodel::Reg<N>
     using typename regmodel::Reg<N>::memory_type;
     typedef typename regmodel::Word<N>::wordtype DT;
     SEP_LOCAL_BASE_ADDR_type(std::string reg_name, memory_type &memory, unsigned int offset):
-      regmodel::Reg<N>(reg_name, memory, offset, 0xffffffffffffff, 0xffffffffffffff, 0xD0000000),
-      addr(reg_name + ".addr", *this, 0, 56), 
+      regmodel::Reg<N>(reg_name, memory, offset, 0xfffffffffff000ULL, 0xfffffffffff000ULL, 0xD0000000),
+      addr(reg_name + ".addr", *this, 12, 44), 
       Reserved0(reg_name + ".Reserved0", *this, 56, 8)
     {
       this->set_read_write_restrictions(memory);
