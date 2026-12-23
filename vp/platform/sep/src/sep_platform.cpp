@@ -591,7 +591,15 @@ void och_sep_ss::test_warm_reset_thread() {
 // -----------------------------------------------------------------------------
 void och_sep_ss::seed_inbound_window() {
     sc_core::wait(sc_core::SC_ZERO_TIME);
-    const uint64_t base = sep_global_base.get_param_value();
+    const uint64_t raw_base = sep_global_base.get_param_value();
+    // RTL SEP_GLOBAL_BASE_ADDR.addr is [55:12] (4 KiB granular); mask the preset
+    // before storing so backing storage and sep_global_base_addr_o agree with RTL.
+    const uint64_t base = raw_base & 0x00FF'FFFF'FFFF'F000ULL;
+    if (raw_base != base) {
+        std::cerr << "och_sep_ss: sep_global_base preset 0x" << std::hex << raw_base
+                  << " truncated to 4 KiB-aligned [55:12] value 0x" << base
+                  << std::dec << std::endl;
+    }
     if (base != 0) {
         cpu_ctrl->SEP_GLOBAL_BASE_ADDR = base;
         std::cout << "och_sep_ss: SEP_GLOBAL_BASE_ADDR seeded to 0x" << std::hex

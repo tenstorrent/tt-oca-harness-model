@@ -252,6 +252,9 @@ SC_MODULE(Tb) {
         do_write(0x0C0, 0xFFFFFFFFFFFFFFFFULL);
         v = do_read(0x0C0);
         assert(v == 0x00FFFFFFFFFFF000ULL);
+        do_write(0x0C8, 0xFFFFFFFFFFFFFFFFULL);
+        v = do_read(0x0C8);
+        assert(v == 0x00FFFFFFFFFFF000ULL);
         do_write(0x0C8, 0xD0001FFFULL);
         v = do_read(0x0C8);
         assert(v == 0x00000000D0001000ULL);
