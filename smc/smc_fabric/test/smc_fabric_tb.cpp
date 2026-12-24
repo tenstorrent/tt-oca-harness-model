@@ -462,9 +462,9 @@ struct tb : sc_core::sc_module {
         d_mmio.write32(window + 0x14, static_cast<uint32_t>(end >> 32) & 0x00FF'FFFFu);
     }
 
-    void test_gpio_irq_halves() {
-        // All wraps contribute. Wraps [31:0] are peripheral bit 28 and wraps
-        // [NumGpioWraps-1:32] are bit 29, split at GpioIrqSplit.
+    void test_gpio_irq_bank_lines() {
+        // All wraps contribute. Bank 0, wraps [31:0], is peripheral bit 28 and
+        // banks 1 and 2, wraps [NumGpioWraps-1:32], are bit 29.
         auto settle = [] {
             sc_core::wait(SC_ZERO_TIME);
             sc_core::wait(SC_ZERO_TIME);
@@ -475,13 +475,14 @@ struct tb : sc_core::sc_module {
             settle();
         };
         EXPECT_EQ(67u, smc::kNumGpioWraps);  // smc_pkg::NumGpioWraps
-        EXPECT_EQ(32u, smc::kGpioIrqSplit);  // GpioIrqSplit
+        EXPECT_EQ(32u, smc::kGpioPinsPerBank);
+        EXPECT_EQ(3u, smc::kNumGpioBanks);  // smc_pkg::NumGpioBanks
         clear();
         EXPECT_EQ(false, gpio_lower.read());
         EXPECT_EQ(false, gpio_upper.read());
 
         // One-hot sweep over every wrap. Oracle: smc_peripherals.sv
-        // [28] = |gpio_interrupt[31:0], [29] = |gpio_interrupt[66:32].
+        // [28] = gpio_bank_interrupt[0], [29] = |gpio_bank_interrupt[2:1].
         for (unsigned i = 0; i < smc::kNumGpioWraps; ++i) {
             gpio_wrap[i].write(true);
             settle();
@@ -493,7 +494,7 @@ struct tb : sc_core::sc_module {
             EXPECT_EQ(false, gpio_upper.read());
         }
 
-        // Level OR: the half stays high until its last source drops.
+        // Level OR: a line stays high until its last source drops.
         gpio_wrap[0].write(true);
         gpio_wrap[smc::kNumGpioWraps - 1].write(true);
         settle();
@@ -509,14 +510,14 @@ struct tb : sc_core::sc_module {
         EXPECT_EQ(true, gpio_upper.read());
         clear();
         EXPECT_EQ(false, gpio_upper.read());
-        std::cout << "  [PASS] GPIO irq halves over all 67 wraps\n";
+        std::cout << "  [PASS] GPIO irq bank lines over all 67 wraps\n";
     }
 
     void run() {
         std::cout << "==== SMC Fabric TB ====\n";
         rst_n.write(true);
         sc_core::wait(1, SC_NS);
-        test_gpio_irq_halves();
+        test_gpio_irq_bank_lines();
 
         // ----------------------------------------------------------------
         // 1. Reset / power-on defaults.
